@@ -1,5 +1,5 @@
-import { useGT } from "gt-react";
-import { ArrowLeftIcon, FileDiffIcon, LockIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
+import { FileDiffIcon, GitBranchIcon, LockIcon } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -8,6 +8,7 @@ import { Badge } from "../ui/badge";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestMetaLine } from "./pullRequestPresentation";
+import { pullRequestDiffRatioSquares } from "./pullRequestViewer.logic";
 
 export function PullRequestPrivateMark({ className }: { className?: string }) {
   const gt = useGT();
@@ -32,6 +33,41 @@ export function PullRequestPrivateBadge() {
   );
 }
 
+/** The conventional commit prefix of a title, shown apart from it. */
+export function PullRequestTitleKind({ kind }: { kind: string }) {
+  return (
+    <span className="max-w-40 min-w-8 truncate rounded-full border border-border px-1.5 font-mono text-2xs leading-4 text-muted-foreground">
+      {kind}
+    </span>
+  );
+}
+
+const DIFF_RATIO_SQUARES = [0, 1, 2, 3, 4] as const;
+
+export function PullRequestDiffRatio({
+  additions,
+  deletions,
+}: {
+  additions: number;
+  deletions: number;
+}) {
+  if (additions === 0 && deletions === 0) return null;
+  const added = pullRequestDiffRatioSquares(additions, deletions, DIFF_RATIO_SQUARES.length);
+  return (
+    <span aria-hidden className="inline-flex shrink-0 gap-0.5 self-center">
+      {DIFF_RATIO_SQUARES.map((square) => (
+        <span
+          key={square}
+          className={cn(
+            "size-1.5 rounded-xs",
+            square < added ? "bg-diff-addition-foreground" : "bg-diff-deletion-foreground",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function PullRequestDetailHeaderBody({
   title,
   author,
@@ -41,6 +77,7 @@ export function PullRequestDetailHeaderBody({
   head,
   files,
   diffStat,
+  people,
 }: {
   title: ReactNode;
   author: ReactNode;
@@ -50,37 +87,39 @@ export function PullRequestDetailHeaderBody({
   head: ReactNode;
   files: ReactNode;
   diffStat: ReactNode;
+  people?: ReactNode;
 }) {
-  const gt = useGT();
   return (
-    <div className="col-span-2 mt-1 min-w-0 px-4 pb-4">
+    <div className="col-span-2 mt-1.5 min-w-0 px-4 pb-3">
       {title}
       <div className="mt-2 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <PullRequestMetaLine className="min-w-0 whitespace-nowrap">
           {author}
           {updated}
         </PullRequestMetaLine>
+      </div>
+      <div className="mt-3 flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs text-muted-foreground">
+        <GitBranchIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono">
+          <T context="a pull request's branch, then the branch it merges into">
+            <Var>{head}</Var>
+            <span className="shrink-0 font-sans text-muted-foreground/70">into</span>
+            <Var>{base}</Var>
+          </T>
+        </span>
         {checkout}
       </div>
-      <div className="mt-4 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
-          {base}
-          <ArrowLeftIcon
-            aria-label={gt({
-              context:
-                "screen reader label for an arrow between the base branch, read before it, and the head branch, read after it",
-            })`receives changes from`}
-            className="size-3.5 shrink-0 opacity-60"
-          />
-          {head}
+      <div className="mt-3 flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+        <span className="inline-flex shrink-0 items-baseline gap-1.5 tabular-nums">
+          <FileDiffIcon aria-hidden className="size-3.5 self-center" />
+          {files}
         </span>
-        <span className="ml-auto inline-flex shrink-0 items-baseline justify-end gap-2">
-          <span className="inline-flex min-w-16 items-baseline justify-end gap-1.5 tabular-nums">
-            <FileDiffIcon aria-hidden className="size-3.5 self-center" />
-            {files}
+        {diffStat}
+        {people ? (
+          <span className="ml-auto flex max-h-16 min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5 overflow-y-auto">
+            {people}
           </span>
-          {diffStat}
-        </span>
+        ) : null}
       </div>
     </div>
   );
@@ -100,7 +139,7 @@ export function PullRequestDetailTabBar<Tab extends string>({
   inert,
   children,
 }: {
-  tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }>;
+  tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string; readonly count?: number }>;
   value: Tab;
   onValueChange?: (tab: Tab) => void;
   onTabIntent?: (tab: Tab) => void;
@@ -114,39 +153,47 @@ export function PullRequestDetailTabBar<Tab extends string>({
   useEffect(() => () => clearTimeout(pointerIntent.current), []);
   return (
     <nav
-      className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2"
+      className="col-span-2 -mb-px flex min-w-0 flex-wrap items-center gap-x-2 px-4"
       aria-label={gt`Pull request tabs`}
       inert={inert}
     >
-      <ToggleGroup
-        className="max-w-full shrink-0 flex-wrap"
-        size="segmented"
-        variant="segmented"
-        value={[value]}
-        onValueChange={(next) => {
-          const nextTab = tabs.find((item) => item.value === next[0])?.value;
-          if (nextTab) onValueChange?.(nextTab);
-        }}
-      >
-        {tabs.map((tab) => (
-          <Toggle
-            key={tab.value}
-            value={tab.value}
-            onPointerEnter={
-              onTabIntent
-                ? () => {
-                    clearTimeout(pointerIntent.current);
-                    pointerIntent.current = setTimeout(() => onTabIntent(tab.value), 150);
-                  }
-                : undefined
-            }
-            onPointerLeave={onTabIntent ? () => clearTimeout(pointerIntent.current) : undefined}
-            onFocus={onTabIntent ? () => onTabIntent(tab.value) : undefined}
-          >
-            {tab.label}
-          </Toggle>
-        ))}
-      </ToggleGroup>
+      <div className="min-w-0 overflow-x-auto">
+        <ToggleGroup
+          variant="underline"
+          value={[value]}
+          onValueChange={(next) => {
+            const nextTab = tabs.find((item) => item.value === next[0])?.value;
+            if (nextTab) onValueChange?.(nextTab);
+          }}
+        >
+          {tabs.map((tab) => (
+            <Toggle
+              key={tab.value}
+              value={tab.value}
+              onPointerEnter={
+                onTabIntent
+                  ? () => {
+                      clearTimeout(pointerIntent.current);
+                      pointerIntent.current = setTimeout(() => onTabIntent(tab.value), 150);
+                    }
+                  : undefined
+              }
+              onPointerLeave={onTabIntent ? () => clearTimeout(pointerIntent.current) : undefined}
+              onFocus={onTabIntent ? () => onTabIntent(tab.value) : undefined}
+            >
+              {tab.label}
+              {tab.count ? (
+                <span
+                  aria-hidden
+                  className="font-normal tabular-nums text-muted-foreground/70 @max-[24rem]/pr-header:hidden"
+                >
+                  {tab.count.toLocaleString()}
+                </span>
+              ) : null}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
       {children}
     </nav>
   );
@@ -161,7 +208,7 @@ export function PullRequestChecksStatusLine({
   return (
     <span
       className={cn(
-        "ml-auto flex h-4 min-w-4 flex-1 flex-wrap content-start items-center justify-end gap-x-1.5 overflow-hidden text-xs",
+        "flex h-4 min-w-0 flex-wrap content-start items-center gap-x-1.5 overflow-hidden text-xs",
         className,
       )}
       {...props}
@@ -169,5 +216,41 @@ export function PullRequestChecksStatusLine({
       {icon}
       <span className="whitespace-nowrap">{label}</span>
     </span>
+  );
+}
+
+/** The bar under the tabs' content: where the pull request stands, and what to do next. */
+export function PullRequestDetailDock({
+  label,
+  icon,
+  status,
+  detail,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  status: ReactNode;
+  detail?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="shrink-0 px-2.5 pt-1 pb-2.5">
+      <div
+        role="group"
+        aria-label={label}
+        className="@container/pr-dock flex min-h-13 min-w-0 items-center gap-2.5 rounded-xl border border-border bg-card py-2 pr-2 pl-3 shadow-composer dark:shadow-composer-dark"
+      >
+        {icon}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold leading-5">{status}</p>
+          {detail ? (
+            <div className="flex min-h-4 min-w-0 items-center text-xs text-muted-foreground">
+              {detail}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">{children}</div>
+      </div>
+    </div>
   );
 }

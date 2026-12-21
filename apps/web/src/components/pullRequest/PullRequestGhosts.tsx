@@ -6,9 +6,6 @@ import {
   EllipsisIcon,
   ExternalLinkIcon,
   PanelRightIcon,
-  TagIcon,
-  UserPlusIcon,
-  UsersIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, select, plural, part } from "gt-react";
 import type { ReactNode } from "react";
@@ -27,10 +24,14 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { PullRequestCopyableCode } from "./PullRequestCopyableCode";
 import {
   PullRequestChecksStatusLine,
+  PullRequestDetailDock,
   PullRequestDetailHeaderBody,
   PullRequestDetailTabBar,
   PullRequestDetailTitleRow,
+  PullRequestTitleKind,
 } from "./PullRequestDetailLayout";
+import { PullRequestStateOcticon } from "./PullRequestStateOcticon";
+import { splitPullRequestTitleKind } from "./pullRequestViewer.logic";
 import {
   PullRequestActorLabel,
   PullRequestDiffStat,
@@ -100,6 +101,7 @@ export function PullRequestDetailGhost({
   seed: entry,
   summary,
   actions,
+  dockActions,
   checkoutCommand,
   tabs: requestedTabs,
   activeTab,
@@ -112,6 +114,7 @@ export function PullRequestDetailGhost({
   seed?: PullRequestListEntry | null;
   summary?: PullRequestSummary | null;
   actions?: ReactNode;
+  dockActions?: ReactNode;
   checkoutCommand?: string | null;
   tabs?: ReadonlyArray<{ value: string; label: string }>;
   activeTab?: string;
@@ -149,6 +152,7 @@ export function PullRequestDetailGhost({
       ? pullRequestChecksStatePresentation(seed.checksState, resolve)
       : null;
   const checkout = checkoutCommand ?? null;
+  const seedTitleKind = seed ? splitPullRequestTitleKind(seed.title).kind : null;
   const changedFiles = summary?.changedFiles ?? null;
   const selectedTab =
     tabs.find((item) => item.value === activeTab)?.value ?? tabs[0]?.value ?? "summary";
@@ -203,6 +207,7 @@ export function PullRequestDetailGhost({
                   <span className={statePresentation?.toneClassName}>#{seed.number}</span>
                   <ExternalLinkIcon aria-hidden className="size-2.5" />
                 </InlineButton>
+                {seedTitleKind ? <PullRequestTitleKind kind={seedTitleKind} /> : null}
               </>
             ) : (
               <>
@@ -252,13 +257,13 @@ export function PullRequestDetailGhost({
           <div className="min-h-0 overflow-hidden">
             <PullRequestDetailHeaderBody
               title={
-                <PullRequestDetailTitleRow>
+                <PullRequestDetailTitleRow className="items-start">
                   {seed ? (
                     <h1
-                      className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug"
+                      className="line-clamp-3 min-w-0 flex-1 text-xl font-semibold leading-snug text-balance wrap-anywhere first-letter:uppercase"
                       dir={textDirection(seed.title)}
                     >
-                      {seed.title}
+                      {splitPullRequestTitleKind(seed.title).text}
                     </h1>
                   ) : (
                     <GhostBar className="h-5 w-4/5 max-w-md" />
@@ -315,7 +320,7 @@ export function PullRequestDetailGhost({
                     }}
                     copyLabel={gt`Copy checkout command`}
                     copiedLabel={gt`Checkout command copied`}
-                    className="ml-auto font-mono"
+                    className="max-w-1/2 shrink-0 font-mono"
                     tooltipSide="bottom"
                     {...(onCheckoutError ? { onError: onCheckoutError } : {})}
                   />
@@ -384,24 +389,25 @@ export function PullRequestDetailGhost({
                   <GhostBar className="h-3 w-20" />
                 )
               }
+              people={
+                <>
+                  {entry?.labels?.map((label) => (
+                    <PullRequestLabelChip
+                      key={label.name}
+                      label={label}
+                      size="default"
+                      className="max-w-48"
+                    />
+                  ))}
+                  <GhostBar className="h-6 w-20 rounded-full" />
+                  <GhostBar className="h-6 w-16 rounded-full" />
+                </>
+              }
             />
           </div>
         </div>
 
-        <PullRequestDetailTabBar tabs={tabs} value={selectedTab} inert>
-          {checksPresentation ? (
-            <PullRequestChecksStatusLine
-              className={checksPresentation.toneClassName}
-              icon={<checksPresentation.Icon aria-hidden className="size-3.5" />}
-              label={checksPresentation.label}
-            />
-          ) : (
-            <PullRequestChecksStatusLine
-              icon={<GhostBar className="my-px size-3.5 rounded-full" />}
-              label={<GhostBar className="w-28" />}
-            />
-          )}
-        </PullRequestDetailTabBar>
+        <PullRequestDetailTabBar tabs={tabs} value={selectedTab} inert />
       </div>
 
       <div
@@ -409,55 +415,6 @@ export function PullRequestDetailGhost({
         data-workspace-focus-default
         className="min-h-0 flex-1 overflow-hidden outline-none"
       >
-        <section className="px-4 pt-2.5 pb-1">
-          <div className="space-y-2">
-            <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <UsersIcon aria-hidden className="size-3.5" />
-                <T>Reviewers</T>
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-                <GhostBar className="h-3 w-10" />
-                <Button size="icon-xs" variant="ghost" disabled aria-label={gt`Reviewers loading`}>
-                  <UserPlusIcon aria-hidden className="size-3.5" />
-                </Button>
-              </span>
-            </div>
-            <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <TagIcon aria-hidden className="size-3.5" />
-                <T>Labels</T>
-              </span>
-              <span className="flex min-w-0 flex-wrap items-center gap-1 text-foreground">
-                {entry?.labels ? (
-                  entry.labels.length > 0 ? (
-                    entry.labels.map((label) => (
-                      <PullRequestLabelChip
-                        key={label.name}
-                        label={label}
-                        size="default"
-                        className="max-w-48"
-                      />
-                    ))
-                  ) : (
-                    <span className="text-muted-foreground">
-                      <T context="no labels">None</T>
-                    </span>
-                  )
-                ) : (
-                  <>
-                    <GhostBar className="h-4.5 w-24" />
-                    <GhostBar className="h-4.5 w-20" />
-                  </>
-                )}
-                <Button size="icon-xs" variant="ghost" disabled aria-label={gt`Labels loading`}>
-                  <TagIcon aria-hidden className="size-3.5" />
-                </Button>
-              </span>
-            </div>
-          </div>
-        </section>
-
         <section>
           <div className="sticky top-0 z-10 flex w-full items-center bg-background pr-4">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground">
@@ -481,6 +438,49 @@ export function PullRequestDetailGhost({
           </div>
         </section>
       </div>
+
+      <PullRequestDetailDock
+        label={gt`${select(
+          { term: changeRequestTermKind(terminology) },
+          {
+            mr: "Merge request",
+            cr: "Change request",
+            other: "Pull request",
+          },
+        )} status`}
+        icon={
+          seed && statePresentation ? (
+            <PullRequestStateOcticon
+              state={seed.state === "open" && seed.isDraft ? "draft" : seed.state}
+              className={cn(
+                "size-5 shrink-0",
+                seed.state === "open" && !seed.isDraft
+                  ? "text-diff-addition-foreground"
+                  : statePresentation.toneClassName,
+              )}
+            />
+          ) : (
+            <GhostBar className="size-5 rounded-full" />
+          )
+        }
+        status={statePresentation?.label ?? <GhostBar className="my-0.5 h-4 w-28" />}
+        detail={
+          checksPresentation ? (
+            <PullRequestChecksStatusLine
+              className={checksPresentation.toneClassName}
+              icon={<checksPresentation.Icon aria-hidden className="size-3.5" />}
+              label={checksPresentation.label}
+            />
+          ) : (
+            <PullRequestChecksStatusLine
+              icon={<GhostBar className="my-px size-3.5 rounded-full" />}
+              label={<GhostBar className="w-28" />}
+            />
+          )
+        }
+      >
+        {dockActions}
+      </PullRequestDetailDock>
     </div>
   );
 }

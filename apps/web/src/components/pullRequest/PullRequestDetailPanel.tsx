@@ -102,7 +102,9 @@ import { toastManager } from "../ui/toast";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   PullRequestChecksStatusLine,
+  PullRequestDetailDock,
   PullRequestDetailHeaderBody,
+  PullRequestDiffRatio,
   PullRequestPrivateBadge,
   PullRequestDetailTabBar,
 } from "./PullRequestDetailLayout";
@@ -135,6 +137,12 @@ import { openOnHostLabel } from "./pullRequestLinkContextMenu";
 import { PullRequestMarkdownContext } from "./PullRequestMarkdown";
 import { pullRequestMarkdownExtensions } from "./pullRequestMarkdown.logic";
 import { PullRequestComposer } from "./PullRequestComposer";
+import { PullRequestPeople } from "./PullRequestPeople";
+import { PullRequestStateOcticon } from "./PullRequestStateOcticon";
+import {
+  pullRequestDockStatusLabel,
+  resolvePullRequestDockStatus,
+} from "./pullRequestViewer.logic";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import {
@@ -1716,6 +1724,47 @@ export function PullRequestDetailPanel({
         })
       : null;
   const approvalAdvisory = detail?.viewerPermissions.approvalAdvisory === true;
+  const dockStatus = detail
+    ? resolvePullRequestDockStatus({
+        state: detail.state,
+        isDraft: detail.isDraft,
+        mergeability: detail.mergeability,
+        rebaseRequired: detail.rebaseRequired === true,
+        checksState,
+        reviewDecision: sharedSummary?.reviewDecision ?? null,
+        // A change request stands until its reviewer withdraws it, new commits or not.
+        changesRequested: (reviewOutcomes ?? []).some(
+          (entry) => entry.outcome === "changes-requested",
+        ),
+        reviewsKnown: reviewOutcomes !== null && !activityPending && activityError === null,
+        primaryAction,
+        // A merge of a head the reader has not been shown is refused.
+        mergeBlocked: mergeBlockedReason !== null || unseenHeadSha !== undefined,
+      })
+    : null;
+  const endedAt = detail === null ? null : (detail.mergedAt ?? detail.closedAt);
+  const dockChecksLine = detail ? (
+    <PullRequestChecksStatusLine
+      aria-label={
+        checksSummary
+          ? gt`Checks: ${{ summary: checksSummary }}`
+          : gt({ context: "CI checks section" })`Checks`
+      }
+      icon={
+        checksState !== null ? (
+          <PullRequestChecksPopover
+            checks={detail.checks}
+            stale={checksStale}
+            checksState={checksState}
+            threadRef={threadRef}
+          />
+        ) : (
+          <CircleDotIcon aria-hidden className="size-3.5" />
+        )
+      }
+      label={checksSummary}
+    />
+  ) : null;
 
   const checkoutControl =
     context === "page" ? (
@@ -1760,15 +1809,11 @@ export function PullRequestDetailPanel({
         threadRef={threadRef}
         {...(onBack ? { onBack } : {})}
         {...(onClose ? { onClose } : {})}
-        actions={
-          handoffSummary ? (
-            <>
-              {handoffSummary.state === "open" && handoffSummary.mergeability === "conflicting"
-                ? resolveConflictsControl
-                : null}
-              {checkoutControl}
-            </>
-          ) : undefined
+        actions={handoffSummary ? checkoutControl : undefined}
+        dockActions={
+          handoffSummary?.state === "open" && handoffSummary.mergeability === "conflicting"
+            ? resolveConflictsControl
+            : undefined
         }
       />
     );
@@ -1869,20 +1914,6 @@ export function PullRequestDetailPanel({
                   onApproved={refreshDetail}
                 />
               ) : null}
-              <PullRequestPrimaryAction
-                mergeBlockedReason={mergeBlockedReason}
-                pullRequestKey={pullRequestKey}
-                primaryAction={primaryAction}
-                autoMergeArmed={autoMergeArmed}
-                armedAutoMergeLabel={armedAutoMergeLabel}
-                pendingAutoMergeLabel={pendingAutoMergeLabel}
-                selectedMergeMethod={selectedMergeMethod}
-                selectedMergeMethodLabel={selectedMergeMethodLabel}
-                statePresentation={statePresentation}
-                pendingAction={pendingAction}
-                perform={perform}
-                resolveConflicts={resolveConflictsControl}
-              />
               {checkoutControl}
               <PullRequestActionsMenu
                 environmentId={environmentId}
@@ -2117,7 +2148,7 @@ export function PullRequestDetailPanel({
                       }}
                       copyLabel={gt`Copy checkout command`}
                       copiedLabel={gt`Checkout command copied`}
-                      className="ml-auto font-mono"
+                      className="max-w-1/2 shrink-0 font-mono"
                       tooltipSide="bottom"
                       onError={(error) => reportCheckoutCommandError(error, resolve)}
                     />
@@ -2163,14 +2194,27 @@ export function PullRequestDetailPanel({
                   },
                 )}`}
                 diffStat={
-                  <PullRequestChangeBreakdownStat
+                  <>
+                    <PullRequestChangeBreakdownStat
+                      environmentId={environmentId}
+                      reference={reference}
+                      additions={detail.additions}
+                      deletions={detail.deletions}
+                      formatCount={formatCount}
+                      className="shrink-0 font-mono text-xs"
+                      eager
+                    />
+                    <PullRequestDiffRatio
+                      additions={detail.additions}
+                      deletions={detail.deletions}
+                    />
+                  </>
+                }
+                people={
+                  <PullRequestPeople
                     environmentId={environmentId}
                     reference={reference}
-                    additions={detail.additions}
-                    deletions={detail.deletions}
-                    formatCount={formatCount}
-                    className="shrink-0 font-mono text-xs"
-                    eager
+                    detail={detail}
                   />
                 }
               />
@@ -2205,7 +2249,13 @@ export function PullRequestDetailPanel({
         ) : null}
         {detail ? (
           <PullRequestDetailTabBar
-            tabs={visibleTabs}
+            tabs={visibleTabs.map((item) =>
+              item.value === "code"
+                ? { ...item, count: detail.changedFiles }
+                : item.value === "timeline"
+                  ? { ...item, count: detail.commentCount }
+                  : item,
+            )}
             value={tab}
             onValueChange={selectTab}
             onTabIntent={handleTabIntent}
@@ -2217,29 +2267,7 @@ export function PullRequestDetailPanel({
                   pendingAction={pendingAction}
                   perform={perform}
                 />
-              ) : (
-                <PullRequestChecksStatusLine
-                  className="text-muted-foreground"
-                  aria-label={
-                    checksSummary
-                      ? gt`Checks: ${{ summary: checksSummary }}`
-                      : gt({ context: "CI checks section" })`Checks`
-                  }
-                  icon={
-                    checksState !== null ? (
-                      <PullRequestChecksPopover
-                        checks={detail.checks}
-                        stale={checksStale}
-                        checksState={checksState}
-                        threadRef={threadRef}
-                      />
-                    ) : (
-                      <CircleDotIcon aria-hidden className="size-3.5" />
-                    )
-                  }
-                  label={checksSummary}
-                />
-              )
+              ) : null
             ) : tab === "timeline" ? (
               <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                 <PullRequestMetaLine
@@ -2547,8 +2575,39 @@ export function PullRequestDetailPanel({
         ) : null}
       </div>
 
-      {detail ? (
-        <div className="absolute right-4 bottom-3 z-20">
+      {detail && dockStatus ? (
+        <PullRequestDetailDock
+          label={gt`${select(
+            { term: changeRequestTermKind(terminology) },
+            {
+              mr: "Merge request",
+              cr: "Change request",
+              other: "Pull request",
+            },
+          )} status`}
+          icon={
+            <PullRequestStateOcticon
+              state={detail.state === "open" && detail.isDraft ? "draft" : detail.state}
+              className={cn(
+                "size-5 shrink-0",
+                detail.state === "open" && !detail.isDraft
+                  ? "text-diff-addition-foreground"
+                  : statePresentation?.toneClassName,
+              )}
+            />
+          }
+          status={pullRequestDockStatusLabel(dockStatus, resolve)}
+          detail={
+            detail.state !== "open" && endedAt !== null ? (
+              <PullRequestMetaLine className="min-w-0">
+                <RelativeTime timestamp={endedAt} />
+                {checksState === null ? null : dockChecksLine}
+              </PullRequestMetaLine>
+            ) : (
+              dockChecksLine
+            )
+          }
+        >
           <PullRequestComposer
             key={JSON.stringify([
               environmentId,
@@ -2567,7 +2626,20 @@ export function PullRequestDetailPanel({
             onReviewSubmitted={refreshDetail}
             openReviewRequest={openReviewRequest}
           />
-        </div>
+          <PullRequestPrimaryAction
+            mergeBlockedReason={mergeBlockedReason}
+            pullRequestKey={pullRequestKey}
+            primaryAction={primaryAction}
+            autoMergeArmed={autoMergeArmed}
+            armedAutoMergeLabel={armedAutoMergeLabel}
+            pendingAutoMergeLabel={pendingAutoMergeLabel}
+            selectedMergeMethod={selectedMergeMethod}
+            selectedMergeMethodLabel={selectedMergeMethodLabel}
+            pendingAction={pendingAction}
+            perform={perform}
+            resolveConflicts={resolveConflictsControl}
+          />
+        </PullRequestDetailDock>
       ) : null}
     </div>
   );

@@ -28,6 +28,18 @@
       ]
     },
     {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "GitHub Octicons pull request icons",
+      "sourceUrl": "https://github.com/primer/octicons/tree/v19.15.0/icons",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2025 GitHub Inc."]
+        }
+      ]
+    },
+    {
       "name": "opencode Office viewers",
       "bundles": ["web"],
       "license": "MIT",

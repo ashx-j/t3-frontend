@@ -13919,6 +13919,11 @@
   "2b55951478b71805": "Back to pull requests",
   "48338ee42b00c5bc": "receives changes from",
   "552cd1d8b82c5688": "Pull request tabs",
+  "7712400c460ef7f0": [
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": "into" },
+    { "i": 3, "v": "v" }
+  ],
   "0b8c80d71e19239f": [
     "Could not merge this ",
     [
@@ -14266,6 +14271,10 @@
     ],
     ", or this account can't see it."
   ],
+  "c1cd09e3403de64f": [
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
+    " status"
+  ],
   "6d2ebc126fb570a9": "Retry stack lookup",
   "9c81bb6cea0a08fa": [
     "updated",
@@ -14301,8 +14310,6 @@
     ],
     " actions loading"
   ],
-  "c4974782e5c2b1d0": "Reviewers loading",
-  "34ea35ca806412e8": "Labels loading",
   "f812675493d85e09": "Loading people",
   "98f7a2942157b827": "Loading timeline",
   "e1798c659ab01581": [
@@ -14318,7 +14325,6 @@
     ],
     " conversation"
   ],
-  "17d60a07476eb42f": "Reviewers",
   "ab8222ce9132da09": "Description",
   "6c14b6f2efbf820c": "Check the review guide model in Settings → Source control & issues.",
   "0ca61af04ea4ec60": "Reading the change...",
@@ -14334,6 +14340,7 @@
   "7adad5c4beaec7e8": ["Could not put ", ["names"], " on"],
   "105c3b2b04dec440": ["Could not take ", ["names"], " off"],
   "afc6809ede6abcbb": "The host refused it. Check that you have triage access on this repository.",
+  "b768e06500e712a9": "Label",
   "a8e2fb1d8b82f103": "Changing labels needs triage access on this repository",
   "4ffd62e969e2e7f8": "This repository has no labels.",
   "3c355b596708d642": "This repository has more labels than are listed here. Apply the rest on the host.",
@@ -14499,6 +14506,7 @@
   "c81c997e722aef52": ["Could not take back the review request to ", ["logins"]],
   "52cc62b0f93983f8": "The host refused it. Check that you have write access on this repository, and that they still have access to it.",
   "012ee99f555bf037": "Request a review",
+  "685112073baac987": "Reviewer",
   "eeb5b2248e1ba3db": "Asking someone to review needs write access on this repository",
   "da4bc0f2539f6270": "Search people with access",
   "baef74dfde58150f": "Nobody else has access to this repository.",
@@ -14837,7 +14845,6 @@
     ]
   ],
   "b834492b2dc4da77": "Review dismissed",
-  "71bd2e95345758b0": "Reviewers",
   "cc01216ec16e1229": [
     [
       "term",
@@ -14906,7 +14913,6 @@
       }
     ]
   ],
-  "eba79691ca074ef8": "None",
   "774b2047d6fe4a53": "Check details are out of date.",
   "fa7305d81d40046f": "Refresh",
   "406bfbc6b51dda02": "No checks reported.",
@@ -15338,6 +15344,10 @@
   "536afa69113b3cdc": "PRs Requesting My Review",
   "3c0e3770fb13d6a9": "Stack data may be stale. We couldn’t refresh it.",
   "3b020e1cfbe7b7de": "Refreshing stack… Showing saved data.",
+  "6ca41dba383239f7": "Conflicts with the base branch",
+  "31267e9436f284dd": "Checks failed",
+  "7d5c0c87114f1d34": "Waiting on checks",
+  "cd5ecc149906cb2e": "Ready to merge",
   "708c65c108a697e9": "Merge requested",
   "f41625bd9dbab266": "Marked ready for review",
   "86f4e5be2bc437db": "Converted to draft",

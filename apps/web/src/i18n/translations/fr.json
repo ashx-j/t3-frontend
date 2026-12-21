@@ -14187,6 +14187,11 @@
   "2b55951478b71805": "Retour aux pull requests",
   "48338ee42b00c5bc": "reçoit les modifications de",
   "552cd1d8b82c5688": "Onglets de la pull request",
+  "7712400c460ef7f0": [
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": "into" },
+    { "i": 3, "v": "v" }
+  ],
   "0b8c80d71e19239f": [
     "Impossible de fusionner cette ",
     [
@@ -14530,6 +14535,10 @@
     ],
     ", ou ce compte ne peut pas la voir."
   ],
+  "c1cd09e3403de64f": [
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
+    " status"
+  ],
   "6d2ebc126fb570a9": "Relancer la recherche de la pile",
   "9c81bb6cea0a08fa": [
     "mis à jour",
@@ -14565,8 +14574,6 @@
       }
     ]
   ],
-  "c4974782e5c2b1d0": "Chargement des relecteurs",
-  "34ea35ca806412e8": "Chargement des labels",
   "f812675493d85e09": "Chargement des personnes",
   "98f7a2942157b827": "Chargement de la chronologie",
   "e1798c659ab01581": [
@@ -14581,7 +14588,6 @@
       }
     ]
   ],
-  "17d60a07476eb42f": "Relecteurs",
   "ab8222ce9132da09": "Description",
   "6c14b6f2efbf820c": "Vérifiez le modèle du guide de revue dans Paramètres → Gestion de versions et tickets.",
   "0ca61af04ea4ec60": "Lecture de la modification...",
@@ -14597,6 +14603,7 @@
   "7adad5c4beaec7e8": ["Impossible d’ajouter ", ["names"]],
   "105c3b2b04dec440": ["Impossible de retirer ", ["names"]],
   "afc6809ede6abcbb": "L’hôte a refusé. Vérifiez que vous avez l’accès de tri sur ce dépôt.",
+  "b768e06500e712a9": "Libellé",
   "a8e2fb1d8b82f103": "Modifier les labels nécessite l’accès de tri sur ce dépôt",
   "4ffd62e969e2e7f8": "Ce dépôt n’a aucun label.",
   "3c355b596708d642": "Ce dépôt a plus de labels que ceux listés ici. Appliquez les autres sur l’hôte.",
@@ -14762,6 +14769,7 @@
   "c81c997e722aef52": ["Impossible de retirer la demande de revue adressée à ", ["logins"]],
   "52cc62b0f93983f8": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture sur ce dépôt et que ces personnes y ont toujours accès.",
   "012ee99f555bf037": "Demander une revue",
+  "685112073baac987": "Reviewer",
   "eeb5b2248e1ba3db": "Demander une revue nécessite l’accès en écriture sur ce dépôt",
   "da4bc0f2539f6270": "Rechercher parmi les personnes ayant accès",
   "baef74dfde58150f": "Personne d’autre n’a accès à ce dépôt.",
@@ -15106,7 +15114,6 @@
     ]
   ],
   "b834492b2dc4da77": "Revue rejetée",
-  "71bd2e95345758b0": "Relecteurs",
   "cc01216ec16e1229": [
     "Description de la ",
     [
@@ -15175,7 +15182,6 @@
       }
     ]
   ],
-  "eba79691ca074ef8": "Aucun",
   "774b2047d6fe4a53": "Les détails des checks ne sont plus à jour.",
   "fa7305d81d40046f": "Actualiser",
   "406bfbc6b51dda02": "Aucun check signalé.",
@@ -15605,6 +15611,10 @@
   "536afa69113b3cdc": "PR qui demandent ma revue",
   "3c0e3770fb13d6a9": "Les données de la pile sont peut-être obsolètes. Nous n’avons pas pu les actualiser.",
   "3b020e1cfbe7b7de": "Actualisation de la pile… Affichage des données enregistrées.",
+  "6ca41dba383239f7": "Conflicts with the base branch",
+  "31267e9436f284dd": "Checks failed",
+  "7d5c0c87114f1d34": "Waiting on checks",
+  "cd5ecc149906cb2e": "Ready to merge",
   "708c65c108a697e9": "Fusion demandée",
   "f41625bd9dbab266": "Marquée comme prête pour la revue",
   "86f4e5be2bc437db": "Convertie en brouillon",

@@ -16,6 +16,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export function PullRequestCandidatePicker<T>({
   icon,
   label,
+  text,
   allowed,
   disabledReason,
   open,
@@ -37,6 +38,8 @@ export function PullRequestCandidatePicker<T>({
 }: {
   icon: ReactNode;
   label: string;
+  /** Shown next to the icon in a dashed button and used as its name; `label` then describes it. */
+  text?: string;
   allowed: boolean;
   disabledReason: string;
   open: boolean;
@@ -60,8 +63,14 @@ export function PullRequestCandidatePicker<T>({
     return (
       <SharedTooltipTrigger
         render={
-          <Button size="icon-xs" variant="ghost" aria-disabled="true" aria-label={label}>
+          <Button
+            size={text ? "xs" : "icon-xs"}
+            variant={text ? "dashed" : "ghost"}
+            aria-disabled="true"
+            {...(text ? { "aria-description": label } : { "aria-label": label })}
+          >
             {icon}
+            {text}
           </Button>
         }
         label={disabledReason}
@@ -96,8 +105,13 @@ export function PullRequestCandidatePicker<T>({
     >
       <ComboboxTrigger
         render={
-          <Button size="icon-xs" variant="ghost" aria-label={label}>
+          <Button
+            size={text ? "xs" : "icon-xs"}
+            variant={text ? "dashed" : "ghost"}
+            {...(text ? { "aria-description": label } : { "aria-label": label })}
+          >
             {icon}
+            {text}
           </Button>
         }
       />

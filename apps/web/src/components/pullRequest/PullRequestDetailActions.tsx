@@ -38,7 +38,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { readableFailure, type resolvePullRequestPrimaryControl } from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
-import { ApprovalNote, type resolvePullRequestState } from "./pullRequestPresentation";
+import { ApprovalNote } from "./pullRequestPresentation";
 import type { PickableEnvironment } from "./pullRequestProjectAssignment.logic";
 import {
   pullRequestReviewKey,
@@ -205,7 +205,7 @@ export function PullRequestResolveConflictsButton({
             aria-label={handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
           >
             <PullRequestGlyph.conflicting aria-hidden className="size-3.5" />
-            <span className="@max-[30rem]/pr-header:hidden">
+            <span className="@max-[24rem]/pr-dock:hidden">
               {handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
             </span>
           </Button>
@@ -216,7 +216,7 @@ export function PullRequestResolveConflictsButton({
   );
 }
 
-/** The header's one prominent control, which depends on where the pull request stands. */
+/** The dock's one prominent control, which depends on where the pull request stands. */
 export function PullRequestPrimaryAction({
   pullRequestKey,
   primaryAction,
@@ -226,7 +226,6 @@ export function PullRequestPrimaryAction({
   pendingAutoMergeLabel,
   selectedMergeMethod,
   selectedMergeMethodLabel,
-  statePresentation,
   pendingAction,
   perform,
   resolveConflicts,
@@ -239,7 +238,6 @@ export function PullRequestPrimaryAction({
   pendingAutoMergeLabel: string;
   selectedMergeMethod: PullRequestMergeMethod;
   selectedMergeMethodLabel: string;
-  statePresentation: ReturnType<typeof resolvePullRequestState> | null;
   pendingAction: PullRequestAction | null;
   perform: PerformPullRequestAction;
   resolveConflicts: ReactNode;
@@ -255,7 +253,7 @@ export function PullRequestPrimaryAction({
           render={
             <Badge size="control" variant="info" role="img" aria-label={armedAutoMergeLabel}>
               <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-              <span className="@max-[30rem]/pr-header:hidden">{armedAutoMergeLabel}</span>
+              <span className="@max-[24rem]/pr-dock:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
           label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
@@ -268,14 +266,14 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
-                size="xs"
-                variant="default"
+                size="sm"
+                variant="contrast"
                 disabled={actionPending}
                 onClick={() => void perform("ready")}
                 aria-label={gt`Ready for review`}
               >
                 <PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />
-                <span className="@max-[30rem]/pr-header:hidden">
+                <span className="@max-[24rem]/pr-dock:hidden">
                   <T>Ready for review</T>
                 </span>
               </Button>
@@ -292,8 +290,8 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
-                size="xs"
-                variant="default"
+                size="sm"
+                variant="contrast"
                 disabled={actionPending}
                 aria-disabled={mergeBlockedReason !== null || undefined}
                 aria-description={mergeBlockedReason ?? undefined}
@@ -316,7 +314,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
+                <AnimatedWidth className="@max-[24rem]/pr-dock:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {autoMergeButtonLabel}
@@ -347,7 +345,7 @@ export function PullRequestPrimaryAction({
           render={
             <Badge size="control" variant="info" role="img" aria-label={armedAutoMergeLabel}>
               <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-              <span className="@max-[30rem]/pr-header:hidden">{armedAutoMergeLabel}</span>
+              <span className="@max-[24rem]/pr-dock:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
           label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
@@ -357,8 +355,8 @@ export function PullRequestPrimaryAction({
           render={
             <span className="inline-flex shrink-0">
               <Button
-                size="xs"
-                variant="default"
+                size="sm"
+                variant="contrast"
                 disabled={actionPending}
                 aria-disabled={mergeBlockedReason !== null || undefined}
                 aria-description={mergeBlockedReason ?? undefined}
@@ -378,7 +376,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
+                <AnimatedWidth className="@max-[24rem]/pr-dock:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {selectedMergeMethodLabel}
@@ -404,14 +402,6 @@ export function PullRequestPrimaryAction({
                 : selectedMergeMethodLabel)
           }
         />
-      ) : (primaryAction === "merged" || primaryAction === "closed") &&
-        statePresentation !== null ? (
-        <Badge size="control" variant="outline">
-          <span className={cn("flex items-center gap-1", statePresentation.toneClassName)}>
-            <statePresentation.Icon className="size-3.5" />
-            {statePresentation.label}
-          </span>
-        </Badge>
       ) : null}
     </>
   );

@@ -85,6 +85,7 @@ export function PullRequestLabelPicker({
     <PullRequestCandidatePicker
       icon={<TagIcon className="size-3.5" />}
       label={gt`Change labels`}
+      text={gt({ context: "button that adds a label to a pull request" })`Label`}
       allowed={allowed}
       disabledReason={gt`Changing labels needs triage access on this repository`}
       open={open}

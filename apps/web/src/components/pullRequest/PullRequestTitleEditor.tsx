@@ -18,6 +18,7 @@ import { readableFailure } from "./pullRequestDetail.logic";
 import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { splitPullRequestTitleKind } from "./pullRequestViewer.logic";
 
 /** The pull request title, which the reader can rename in place when the host allows it. */
 export function PullRequestTitleEditor({
@@ -75,14 +76,14 @@ export function PullRequestTitleEditor({
 
   if (titleDraft === null) {
     return (
-      <PullRequestDetailTitleRow className="group gap-1">
+      <PullRequestDetailTitleRow className="group items-start gap-1">
         <SharedTooltipTrigger
           render={
             <h1
-              className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug"
+              className="line-clamp-3 min-w-0 flex-1 text-xl font-semibold leading-snug text-balance wrap-anywhere first-letter:uppercase"
               dir={textDirection(detail.title)}
             >
-              {detail.title}
+              {splitPullRequestTitleKind(detail.title).text}
             </h1>
           }
           label={detail.title}

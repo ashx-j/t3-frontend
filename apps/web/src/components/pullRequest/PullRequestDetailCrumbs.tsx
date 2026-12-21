@@ -13,6 +13,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { openOnHostLabel, showPullRequestLinkContextMenu } from "./pullRequestLinkContextMenu";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { PullRequestTitleKind } from "./PullRequestDetailLayout";
+import { splitPullRequestTitleKind } from "./pullRequestViewer.logic";
 
 interface CrumbsPullRequest {
   readonly url: string;
@@ -136,6 +138,7 @@ export function PullRequestDetailCrumbs({
   const gt = useGT();
   const openLink = useOpenLink(threadRef);
   const ready = detail !== null && toneClassName !== null;
+  const titleKind = detail === null ? null : splitPullRequestTitleKind(detail.title).kind;
   return (
     <div className="pl-4 grid h-7 min-w-0 items-center overflow-hidden">
       <div
@@ -187,6 +190,7 @@ export function PullRequestDetailCrumbs({
               openOnHostText={openOnHostText}
               focusable
             />
+            {titleKind ? <PullRequestTitleKind kind={titleKind} /> : null}
           </>
         ) : null}
       </div>

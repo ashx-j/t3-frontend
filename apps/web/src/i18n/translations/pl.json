@@ -15318,6 +15318,11 @@
   "2b55951478b71805": "Powrót do pull requestów",
   "48338ee42b00c5bc": "otrzymuje zmiany z",
   "552cd1d8b82c5688": "Karty pull requestów",
+  "7712400c460ef7f0": [
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": "into" },
+    { "i": 3, "v": "v" }
+  ],
   "0b8c80d71e19239f": [
     "Nie udało się scalić tego ",
     [
@@ -15669,6 +15674,10 @@
     ],
     ", albo to konto go nie widzi."
   ],
+  "c1cd09e3403de64f": [
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
+    " status"
+  ],
   "6d2ebc126fb570a9": "Ponów wyszukiwanie stacka",
   "9c81bb6cea0a08fa": [
     "zaktualizowano",
@@ -15704,8 +15713,6 @@
       }
     ]
   ],
-  "c4974782e5c2b1d0": "Wczytywanie recenzentów",
-  "34ea35ca806412e8": "Wczytywanie etykiet",
   "f812675493d85e09": "Wczytywanie osób",
   "98f7a2942157b827": "Wczytywanie osi czasu",
   "e1798c659ab01581": [
@@ -15720,7 +15727,6 @@
       }
     ]
   ],
-  "17d60a07476eb42f": "Recenzenci",
   "ab8222ce9132da09": "Opis",
   "6c14b6f2efbf820c": "Sprawdź model przewodnika po przeglądzie w Ustawienia → Kontrola wersji i zgłoszenia.",
   "0ca61af04ea4ec60": "Czytanie zmiany...",
@@ -15736,6 +15742,7 @@
   "7adad5c4beaec7e8": ["Nie udało się nałożyć ", ["names"]],
   "105c3b2b04dec440": ["Nie udało się zdjąć ", ["names"]],
   "afc6809ede6abcbb": "Host go odrzucił. Sprawdź, czy masz dostęp do triage w tym repozytorium.",
+  "b768e06500e712a9": "Etykieta",
   "a8e2fb1d8b82f103": "Zmiana etykiet wymaga dostępu do triage w tym repozytorium",
   "4ffd62e969e2e7f8": "To repozytorium nie ma etykiet.",
   "3c355b596708d642": "To repozytorium ma więcej etykiet niż wymieniono tutaj. Nałóż pozostałe na hoście.",
@@ -15910,6 +15917,7 @@
   "c81c997e722aef52": ["Nie udało się wycofać prośby o przegląd do ", ["logins"]],
   "52cc62b0f93983f8": "Host odmówił. Sprawdź, czy masz dostęp do zapisu w tym repozytorium i czy te osoby wciąż mają do niego dostęp.",
   "012ee99f555bf037": "Zażądaj przeglądu",
+  "685112073baac987": "Reviewer",
   "eeb5b2248e1ba3db": "Poproszenie kogoś o przegląd wymaga dostępu do zapisu w tym repozytorium",
   "da4bc0f2539f6270": "Szukaj osób z dostępem",
   "baef74dfde58150f": "Nikt inny nie ma dostępu do tego repozytorium.",
@@ -16350,7 +16358,6 @@
     ]
   ],
   "b834492b2dc4da77": "Odrzucono przegląd",
-  "71bd2e95345758b0": "Recenzenci",
   "cc01216ec16e1229": [
     "Opis ",
     [
@@ -16433,7 +16440,6 @@
       }
     ]
   ],
-  "eba79691ca074ef8": "Brak",
   "774b2047d6fe4a53": "Szczegóły sprawdzenia są nieaktualne.",
   "fa7305d81d40046f": "Odśwież",
   "406bfbc6b51dda02": "Brak zgłoszonych sprawdzeń.",
@@ -16899,6 +16905,10 @@
   "536afa69113b3cdc": "Pull requesty oczekujące na mój przegląd",
   "3c0e3770fb13d6a9": "Dane stacku mogą być nieaktualne. Nie udało się ich odświeżyć.",
   "3b020e1cfbe7b7de": "Odświeżanie stacku… Wyświetlam zapisane dane.",
+  "6ca41dba383239f7": "Conflicts with the base branch",
+  "31267e9436f284dd": "Checks failed",
+  "7d5c0c87114f1d34": "Waiting on checks",
+  "cd5ecc149906cb2e": "Ready to merge",
   "708c65c108a697e9": "Zażądano scalenia",
   "f41625bd9dbab266": "Oznaczono jako gotowy do przeglądu",
   "86f4e5be2bc437db": "Przekształcono w wersję roboczą",

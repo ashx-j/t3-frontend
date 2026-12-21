@@ -14236,6 +14236,11 @@
   "2b55951478b71805": "Zurück zu den Pull Requests",
   "48338ee42b00c5bc": "erhält Änderungen von",
   "552cd1d8b82c5688": "Pull-Request-Tabs",
+  "7712400c460ef7f0": [
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": "into" },
+    { "i": 3, "v": "v" }
+  ],
   "0b8c80d71e19239f": [
     [
       "term",
@@ -14548,6 +14553,10 @@
       }
     ]
   ],
+  "c1cd09e3403de64f": [
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
+    " status"
+  ],
   "6d2ebc126fb570a9": "Stack-Abfrage wiederholen",
   "9c81bb6cea0a08fa": [
     "aktualisiert",
@@ -14581,8 +14590,6 @@
       }
     ]
   ],
-  "c4974782e5c2b1d0": "Reviewer werden geladen",
-  "34ea35ca806412e8": "Labels werden geladen",
   "f812675493d85e09": "Personen werden geladen",
   "98f7a2942157b827": "Zeitleiste wird geladen",
   "e1798c659ab01581": [
@@ -14596,7 +14603,6 @@
       }
     ]
   ],
-  "17d60a07476eb42f": "Reviewer",
   "ab8222ce9132da09": "Beschreibung",
   "6c14b6f2efbf820c": "Prüfe das Modell für den Review-Leitfaden unter Einstellungen → Versionskontrolle & Issues.",
   "0ca61af04ea4ec60": "Die Änderung wird gelesen...",
@@ -14612,6 +14618,7 @@
   "7adad5c4beaec7e8": [["names"], " konnte nicht hinzugefügt werden"],
   "105c3b2b04dec440": [["names"], " konnte nicht entfernt werden"],
   "afc6809ede6abcbb": "Der Host hat es abgelehnt. Prüfe, ob du Triage-Zugriff auf dieses Repository hast.",
+  "b768e06500e712a9": "Bezeichnung",
   "a8e2fb1d8b82f103": "Zum Ändern von Labels ist Triage-Zugriff auf dieses Repository nötig",
   "4ffd62e969e2e7f8": "Dieses Repository hat keine Labels.",
   "3c355b596708d642": "Dieses Repository hat mehr Labels, als hier aufgelistet sind. Wende die übrigen auf dem Host an.",
@@ -14778,6 +14785,7 @@
   "c81c997e722aef52": ["Die Review-Anfrage an ", ["logins"], " konnte nicht zurückgezogen werden"],
   "52cc62b0f93983f8": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff auf dieses Repository hast und diese Personen noch Zugriff darauf haben.",
   "012ee99f555bf037": "Review anfordern",
+  "685112073baac987": "Reviewer",
   "eeb5b2248e1ba3db": "Um jemanden um ein Review zu bitten, ist Schreibzugriff auf dieses Repository nötig",
   "da4bc0f2539f6270": "Personen mit Zugriff durchsuchen",
   "baef74dfde58150f": "Niemand sonst hat Zugriff auf dieses Repository.",
@@ -15110,7 +15118,6 @@
     ]
   ],
   "b834492b2dc4da77": "Review verworfen",
-  "71bd2e95345758b0": "Reviewer",
   "cc01216ec16e1229": [
     [
       "term",
@@ -15177,7 +15184,6 @@
       }
     ]
   ],
-  "eba79691ca074ef8": "Keine",
   "774b2047d6fe4a53": "Die Check-Details sind veraltet.",
   "fa7305d81d40046f": "Aktualisieren",
   "406bfbc6b51dda02": "Keine Checks gemeldet.",
@@ -15599,6 +15605,10 @@
   "536afa69113b3cdc": "PRs mit Review-Anfrage an mich",
   "3c0e3770fb13d6a9": "Die Stack-Daten sind möglicherweise veraltet. Wir konnten sie nicht aktualisieren.",
   "3b020e1cfbe7b7de": "Stack wird aktualisiert… Gespeicherte Daten werden angezeigt.",
+  "6ca41dba383239f7": "Conflicts with the base branch",
+  "31267e9436f284dd": "Checks failed",
+  "7d5c0c87114f1d34": "Waiting on checks",
+  "cd5ecc149906cb2e": "Ready to merge",
   "708c65c108a697e9": "Merge angefordert",
   "f41625bd9dbab266": "Als bereit für Review markiert",
   "86f4e5be2bc437db": "In Entwurf umgewandelt",

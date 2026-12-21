@@ -157,6 +157,7 @@ export function PullRequestReviewerPicker({
     <PullRequestCandidatePicker
       icon={<UserPlusIcon className="size-3.5" />}
       label={gt`Request a review`}
+      text={gt({ context: "button that asks someone to review a pull request" })`Reviewer`}
       allowed={allowed}
       disabledReason={gt`Asking someone to review needs write access on this repository`}
       open={open}
