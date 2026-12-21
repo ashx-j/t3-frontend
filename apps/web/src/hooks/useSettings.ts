@@ -397,22 +397,18 @@ export function useMergedSettings<T = UnifiedSettings>(
   });
 }
 
-/**
- * Whether the sidebar header shows the sunset sky. Saved channel art counts as the sky and the
- * version pill as none. Only built-in themes show it.
- */
-export function useSidebarSkyShown(): boolean {
+/** Whether the active theme lets the sidebar show the sunset sky. Only built-in themes do. */
+export function useSidebarArtAllowed(): boolean {
   const settingsHydrated = useClientSettingsHydrated();
-  const mode = useClientSettings((settings) => settings.environmentIdentificationMode);
   const { resolvedTheme, theme, themeHalves } = useTheme();
   const previewSidebarArtwork = useSyncExternalStore(
     subscribeToThemePreview,
     getThemePreviewSidebarArtwork,
     () => null,
   );
-  if (!settingsHydrated || mode === "pill" || mode === "none") return false;
-  const activeTheme = resolveThemeHalf(theme, themeHalves, resolvedTheme);
+  if (!settingsHydrated) return false;
   if (previewSidebarArtwork !== null) return previewSidebarArtwork;
+  const activeTheme = resolveThemeHalf(theme, themeHalves, resolvedTheme);
   return getThemeDefinition(activeTheme) === null || themeAllowsSidebarArtwork(activeTheme);
 }
 

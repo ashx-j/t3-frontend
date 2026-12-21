@@ -12,6 +12,15 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
+## Chat background
+
+On web and desktop, open **Settings → Backgrounds** to put your own image behind the conversation, with a separate image for light and dark mode. A mode without its own image uses the other mode's. Images stay in the browser or desktop app you picked them in.
+
+- Drag the preview, or use the arrow keys on it, to choose which part of the image stays in view.
+- **Dimming** covers the image with the theme's background color. Raise it if text is hard to read.
+- **Center blur** blurs only the column behind messages and the composer.
+- **Show behind the sidebar** turns the whole sidebar into frosted glass over the image. Otherwise, set **Settings → Appearance → Sidebar corner** to **Background** to show the image through the top of the sidebar.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

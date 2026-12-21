@@ -2,12 +2,10 @@ import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
-  DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
-  type EnvironmentIdentificationMode,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
@@ -16,7 +14,15 @@ import {
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@t3tools/contracts/settings";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useSidebarSkyShown } from "../../hooks/useSettings";
+import {
+  useChatBackdropBehindSidebar,
+  useChosenSidebarCorner,
+  useSidebarCorner,
+} from "../../chatBackground/ChatBackdrop";
+import {
+  updateChatBackgroundSettings,
+  type SidebarCorner,
+} from "../../chatBackground/chatBackgroundSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -35,16 +41,11 @@ import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
-type SidebarArtChoice = "artwork" | "none";
-
-const SIDEBAR_ART_LABELS: Record<SidebarArtChoice, string> = {
+const SIDEBAR_CORNER_LABELS: Record<SidebarCorner, string> = {
   artwork: msg("Artwork"),
+  background: msg("Background"),
   none: msg("None"),
 };
-
-// Saved channel art counts as the sky, and the retired version pill as none.
-const sidebarArtChoice = (mode: EnvironmentIdentificationMode): SidebarArtChoice =>
-  mode === "pill" || mode === "none" ? "none" : "artwork";
 
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
@@ -81,14 +82,24 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const sidebarArt = sidebarArtChoice(settings.environmentIdentificationMode);
-  const sidebarSkyShown = useSidebarSkyShown();
-  const sidebarArtDescription =
-    sidebarArt === "none"
-      ? gt`Show art at the top of the sidebar.`
-      : sidebarSkyShown
+  const chosenSidebarCorner = useChosenSidebarCorner();
+  const sidebarCorner = useSidebarCorner();
+  const backdropBehindSidebar = useChatBackdropBehindSidebar();
+  const sidebarCornerDescriptions: Record<SidebarCorner, string> = {
+    artwork:
+      sidebarCorner === "artwork"
         ? gt`Show the sunset sky at the top of the sidebar.`
-        : gt`Only built-in themes show artwork.`;
+        : gt`Only built-in themes show artwork.`,
+    background:
+      sidebarCorner === "background"
+        ? gt`Your background image shows through the top of the sidebar.`
+        : gt`Set a background image in Backgrounds to show it here.`,
+    none: gt`Show art at the top of the sidebar.`,
+  };
+  const sidebarCornerDescription =
+    backdropBehindSidebar && chosenSidebarCorner !== "none"
+      ? gt`Show behind the sidebar is on, so your background image fills the whole sidebar.`
+      : sidebarCornerDescriptions[chosenSidebarCorner];
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {
@@ -439,39 +450,31 @@ export function AppearanceSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("environment-identification")}
-            description={sidebarArtDescription}
+            description={sidebarCornerDescription}
             resetAction={
-              settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
+              chosenSidebarCorner !== "artwork" ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset environment identification to default`}
-                  onClick={() =>
-                    updateSettings({
-                      environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
-                    })
-                  }
+                  ariaLabel={gt`Reset sidebar corner to default`}
+                  onClick={() => updateChatBackgroundSettings({ sidebarCorner: "artwork" })}
                 />
               ) : null
             }
             control={
               <Select
-                value={sidebarArt}
+                value={chosenSidebarCorner}
                 onValueChange={(value) => {
-                  if (value === "artwork" || value === "none") {
-                    updateSettings({ environmentIdentificationMode: value });
+                  if (value === "artwork" || value === "background" || value === "none") {
+                    updateChatBackgroundSettings({ sidebarCorner: value });
                   }
                 }}
               >
-                <SelectTrigger
-                  size="sm"
-                  className="w-full sm:w-40"
-                  aria-label={gt`Environment identification`}
-                >
-                  <SelectValue>{m(SIDEBAR_ART_LABELS[sidebarArt])}</SelectValue>
+                <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Sidebar corner`}>
+                  <SelectValue>{m(SIDEBAR_CORNER_LABELS[chosenSidebarCorner])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {(["artwork", "none"] as const).map((value) => (
+                  {(["artwork", "background", "none"] as const).map((value) => (
                     <SelectItem hideIndicator key={value} value={value}>
-                      {m(SIDEBAR_ART_LABELS[value])}
+                      {m(SIDEBAR_CORNER_LABELS[value])}
                     </SelectItem>
                   ))}
                 </SelectPopup>

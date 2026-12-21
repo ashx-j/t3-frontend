@@ -33,7 +33,12 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useClientSettings, useSidebarSkyShown } from "../hooks/useSettings";
+import {
+  ChatBackdrop,
+  useChatBackdropAttributes,
+  useSidebarCorner,
+} from "../chatBackground/ChatBackdrop";
+import { useClientSettings } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
@@ -325,7 +330,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const showSky = useSidebarSkyShown();
+  const corner = useSidebarCorner();
+  const onSky = corner === "artwork" && isSidebarVisible;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
@@ -391,6 +397,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
+        corner === "background" && isSidebarVisible && "[&_svg]:sidebar-corner-halo",
       )}
       data-sidebar-control=""
     >
@@ -398,11 +405,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
-              variant={isSidebarVisible && showSky ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && showSky && "relative top-auto translate-y-0",
-              )}
+              variant={onSky ? "media-navigation" : "ghost"}
+              className={cn("pointer-events-auto", onSky && "relative top-auto translate-y-0")}
               aria-label={gt`Toggle main sidebar`}
             />
           }
@@ -466,6 +470,7 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const chatBackdropAttributes = useChatBackdropAttributes();
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
@@ -478,9 +483,11 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+        {...chatBackdropAttributes}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
+        <ChatBackdrop />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
