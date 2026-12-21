@@ -582,6 +582,23 @@ interface ProviderSettingsFormProps {
   readonly managed?: { readonly keys: ReadonlySet<string>; readonly reason: string } | undefined;
   /** Where the secret providers offered for `SettingsSecretValue` fields are configured. */
   readonly environmentId?: EnvironmentId | undefined;
+  /** Draws only the rows whose config key passes, as listed by `providerSettingsFormKeys`. */
+  readonly includeKey?: ((key: string) => boolean) | undefined;
+}
+
+/** The config keys of the rows the form draws for `value`; a local ACP command adds `commandArgs`. */
+export function providerSettingsFormKeys(
+  definition: SettingsFormDefinition,
+  value: unknown,
+  resolve: MessageResolver,
+): ReadonlyArray<string> {
+  const keys = deriveProviderSettingsFields(definition, value ?? {}, resolve).map(
+    (field) => field.key,
+  );
+  const isLocalAcp =
+    definition.driverKind === "acpRegistry" &&
+    readProviderConfigString(value, "source") === "local";
+  return isLocalAcp ? [...keys, "commandArgs"] : keys;
 }
 
 function SecretSettingsControl({
@@ -990,14 +1007,18 @@ export function ProviderSettingsForm({
   onChange,
   managed,
   environmentId,
+  includeKey = () => true,
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
-  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve);
-  const isLocalAcp =
+  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve).filter((field) =>
+    includeKey(field.key),
+  );
+  const showsCommandArgs =
     definition.driverKind === "acpRegistry" &&
-    readProviderConfigString(value, "source") === "local";
+    readProviderConfigString(value, "source") === "local" &&
+    includeKey("commandArgs");
 
-  if (fields.length === 0) {
+  if (fields.length === 0 && !showsCommandArgs) {
     return null;
   }
 
@@ -1015,7 +1036,7 @@ export function ProviderSettingsForm({
           environmentId={environmentId}
         />
       ))}
-      {isLocalAcp ? (
+      {showsCommandArgs ? (
         <ProviderCommandArguments
           value={value}
           onChange={onChange}

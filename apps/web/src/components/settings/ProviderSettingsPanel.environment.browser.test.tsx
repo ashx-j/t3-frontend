@@ -224,8 +224,6 @@ function panel(options?: {
   );
 }
 
-// The section header and the end of the provider list both offer Add provider.
-
 async function setup() {
   await page.viewport(1280, 900);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
@@ -399,6 +397,31 @@ describe("EnvironmentProviderSettings routing", () => {
   });
 });
 
+describe("EnvironmentProviderSettings layout", () => {
+  it("keeps a provider card closed until its header is clicked", async () => {
+    await setup();
+    await setProviders([provider()]);
+    await using _screen = await render(panel());
+    const header = page.getByRole("button", { name: /^Codex/ });
+    await expect.element(header).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(header);
+
+    await expect.element(header).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  });
+
+  it("opens the page's Advanced fold when a settings search lands inside it", async () => {
+    await setup();
+    state.searchTargetId = "provider-health-check-interval";
+    await using _screen = await render(panel());
+
+    await expect
+      .element(page.getByRole("textbox", { name: "Provider health check interval in seconds" }))
+      .toBeVisible();
+  });
+});
+
 describe("EnvironmentProviderSettings instance removal", () => {
   it("offers delete for an ACP instance whose id is a built-in driver's default id", async () => {
     await setup();
@@ -449,6 +472,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
     await setup();
     state.canWriteSettings = false;
     await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }));
     await userEvent.click(page.getByRole("switch", { name: "Automatically update provider CLIs" }));
 
     expect(state.updateSettings).toHaveBeenCalledWith({ autoUpdateProviders: true });
