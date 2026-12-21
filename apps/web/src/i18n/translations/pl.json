@@ -9308,7 +9308,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9317,7 +9321,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9326,7 +9334,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9335,7 +9347,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -14785,7 +14801,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16639,7 +16665,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17233,19 +17266,15 @@
   "52814dd6f7d0a15c": "Dodaj hub",
   "27b770d3402abfa2": "Zaawansowane",
   "2f0c483a5aea8b35": "Grafika",
-  "e1ade8e1d15f6e0d": "Grafika Nightly",
-  "e37677a15b1dc4dc": "Grafika deweloperska",
-  "83e9890e28774019": "Plakietka wersji",
   "fa19d6dfe885a810": "Komfortowe",
   "82489df317cb56f7": "Szerokie",
   "238e97d628be7d44": "Pełne",
   "3030dbd27556b44d": "Dopasuj do czatu",
   "6e884c1f8bd20472": "Słowo",
   "355a2fee28a2a337": "Paski",
-  "9d870d19f23c6721": "Tylko wbudowane motywy wyświetlają grafikę, więc ten motyw pokazuje plakietkę wersji.",
+  "ca145f2c37daf674": "Show art at the top of the sidebar.",
+  "8e3ac6404e244516": "Show the sunset sky at the top of the sidebar.",
   "054c67007b708d88": "Tylko wbudowane motywy wyświetlają grafikę.",
-  "ad0aa38ee9fe8b32": "Wybierz, jak identyfikowane są środowiska Dev i Nightly.",
-  "ae855c2abea26b43": "Pokazuj grafikę Dev lub Nightly w nagłówku panelu bocznego.",
   "a995ac8a302b6845": "Kolory i motywy",
   "ae718f151c87307e": "Interfejs",
   "409e93ab18470e6c": "Dopasuj kontrast kolorów i obramowań w całym interfejsie.",
@@ -17418,7 +17447,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -22797,7 +22831,7 @@
   "b5c67211f1634ede": "dostosuj układ pasek boczny wątek wiersz karta linia gałąź worktree środowisko maszyna projekt pull request zgłoszenia terminale agenci ukryj przenieś",
   "a9c3ac6e1ee4a822": "wnioskowanie wysiłek myślenie słupki wykres słowo etykieta poziom composer",
   "d588ba32a73e7116": "latex tex katex równania wzory markdown",
-  "083607c9731cf2e5": "dev nightly najnowszy kanał grafika znaczek etykieta ukryj brak",
+  "ce922b838c3c760a": "sidebar sky sunset artwork header hide none",
   "d63f5cf5fed19b5b": "typografia rodzina rozmiar systemowy sans bezszeryfowa",
   "12133f2f0cd67b83": "typografia rodzina rozmiar composer pole wprowadzania",
   "f6fb2301f2796641": "typografia rodzina rozmiar monospace bloki kodu diffy podglądy plików",
@@ -23054,8 +23088,6 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
-  "2fbd421139ce3c29": "Wstecz",
-  "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
@@ -25462,8 +25494,21 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
@@ -25487,11 +25532,21 @@
     " w ustawieniach Kontroli wersji."
   ],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Domyślne (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": [
     "Ten login nie jest już zalogowany, więc ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " używa konta domyślnego."
   ],
   "4e1b110c75783939": "Usuń nadpisanie",

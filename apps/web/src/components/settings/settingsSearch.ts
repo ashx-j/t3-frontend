@@ -460,7 +460,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "environment-identification",
     title: msg("Environment identification"),
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [msg("sidebar sky sunset artwork header hide none")],
   },
   {
     id: "interface-font",
