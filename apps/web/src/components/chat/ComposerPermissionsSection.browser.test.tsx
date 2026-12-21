@@ -4,10 +4,13 @@ import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { ComposerContextPermissions } from "../ComposerContextPermissions";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PortalContainerContext } from "../ui/portal-container";
 import {
   focusRequestedPermission,
@@ -15,6 +18,7 @@ import {
   useComposerMenuProps,
 } from "./composerEventScope";
 import { ComposerPermissionsSection } from "./ComposerFooterControls";
+import { ComposerPickerOptions } from "./ComposerModelEffort";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const options = runtimeModeOptions.map((mode) => resolveRuntimeModeOption(mode));
@@ -145,4 +149,44 @@ it("focuses the checked permission and navigates with Left and Right arrows in a
 
   await press("ArrowRight");
   expect(popoutWindow.document.activeElement?.getAttribute("aria-label")).toBe("Full access");
+});
+
+// Mirrors the model picker: a composer popover whose option rows nest the Permissions menu.
+function PickerWithPermissions() {
+  const [mode, setMode] = useState<RuntimeMode>("full-access");
+  const composerMenuProps = useComposerMenuProps();
+  return (
+    <Popover>
+      <PopoverTrigger>Model</PopoverTrigger>
+      <PopoverPopup {...composerMenuProps}>
+        <ComposerPickerOptions
+          traits={null}
+          runtimeMode={mode}
+          runtimeModeOptions={options}
+          onRuntimeModeChange={setMode}
+        />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+it("opens the picker's Permissions menu with the mode buttons level with its row", async () => {
+  // At phone width the menu falls below the row instead of beside it.
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(<PickerWithPermissions />, { router: false }); // no routes involved
+  await userEvent.click(screen.getByRole("button", { name: "Model" }));
+  const trigger = page.getByRole("button", { name: "Permissions: Full access" });
+  await userEvent.click(trigger);
+  const buttons = page.getByRole("group", { name: "Permissions" });
+  const center = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return box.top + box.height / 2;
+  };
+  await vi.waitFor(() =>
+    expect(center(buttons.element())).toBeCloseTo(center(trigger.element()), 0),
+  );
 });

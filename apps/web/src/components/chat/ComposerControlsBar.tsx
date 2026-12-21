@@ -14,6 +14,7 @@ import {
 import {
   type EnvironmentId,
   type ModelSelection,
+  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type RuntimeMode,
@@ -21,27 +22,41 @@ import {
 } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
-import { resolveComposerTraitsInput } from "./composerProviderState";
+import { resolveComposerTraitsInput, resolveModelRowTraitsInput } from "./composerProviderState";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
-  ComposerEffortColumn,
-  ComposerPickerFooter,
+  ComposerPickerOptions,
+  ComposerUltracodeToggle,
+  ModelRowSpeedToggle,
   describeComposerEffort,
+  describeModelRowEffort,
+  ModelLevelsMenu,
+  withReasoningLevel,
 } from "./ComposerModelEffort";
+import {
+  NEW_PROJECT_EFFORT_LEVEL,
+  projectEffortModelKey,
+  rememberProjectEffortLevel,
+  useProjectEffortLevels,
+} from "../../projectEffortStore";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
+
+// Model and effort share one trigger; it stays filled while its popup is open.
+const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
  * permissions), mode controls and the overflow menu for blocks that do not fit. Rendered in the
  * expanded footer or the resting controls host.
  */
-// Model and effort share one trigger; it stays filled while its popup is open.
-const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
-
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
+  /** The thread's project, which remembers the effort level each model last got there. */
+  projectId: ProjectId | null;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
@@ -88,6 +103,11 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /**
+   * The single control under a thread's composer bar: model, effort and an access icon in one
+   * trigger, whose picker also holds permissions. No separate permissions chip or overflow menu.
+   */
+  ledge?: boolean;
 }) {
   const {
     environmentId,
@@ -133,6 +153,7 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    ledge = false,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -143,7 +164,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip || ledge,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
@@ -167,6 +188,78 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const access =
+    compatibleRuntimeModeOptions.find((option) => option.mode === compatibleRuntimeMode) ??
+    resolveRuntimeModeOption(compatibleRuntimeMode, m);
+  const AccessIcon = access.icon;
+  const triggerSuffix = ledge ? (
+    <>
+      <span data-composer-ledge-detail className="contents">
+        {effort.suffix}
+      </span>
+      <AccessIcon aria-hidden="true" className="ms-px size-3.5 text-current" />
+    </>
+  ) : (
+    effort.suffix
+  );
+  const triggerDetail = ledge
+    ? [effort.detail, gt`Permissions: ${{ mode: access.label }}`].filter(Boolean).join(", ")
+    : effort.detail;
+  const rememberedOptionsByModel = useComposerDraftStore(
+    (store) => store.stickyOptionsByModelByProvider,
+  );
+  const rememberModelOptions = useComposerDraftStore((store) => store.rememberModelOptions);
+  const project = props.projectId === null ? null : { environmentId, id: props.projectId };
+  const projectEffortLevels = useProjectEffortLevels(project);
+  /**
+   * A model row's effort: the selected model's own. Another model would run at the level it last
+   * got in this project, or at High in a project where it has none. A change to another model's
+   * options picks it, unless `pick` is false, which only remembers them for its next pick.
+   */
+  const rowTraits = (
+    model: { instanceId: ProviderInstanceId; slug: string; active: boolean },
+    pick = true,
+  ) => {
+    if (model.active) return traitsInput;
+    // Several picked models share the selected model's options, so only its row offers levels.
+    if (!traitsInput || multipleModelSelections !== null) return null;
+    const entry = providerInstanceEntries.find((entry) => entry.instanceId === model.instanceId);
+    if (!entry) return null;
+    const traits = resolveModelRowTraitsInput({
+      provider: entry.driverKind,
+      instanceId: model.instanceId,
+      model: model.slug,
+      models: entry.models,
+      // The options a pick of this model restores.
+      modelOptions:
+        rememberedOptionsByModel[model.instanceId]?.[model.slug] ??
+        (activeThreadModelSelection?.instanceId === model.instanceId &&
+        activeThreadModelSelection.model === model.slug
+          ? activeThreadModelSelection.options
+          : undefined),
+      // The prompt's Ultrathink sets the level of whichever model runs it.
+      promptUltrathink,
+      onPromptEdit,
+      onModelOptionsChange: (options) => {
+        // The pick reads the remembered options, so a refused pick changes no thread.
+        rememberModelOptions(model.instanceId, model.slug, options);
+        if (pick) onProviderModelSelect(model.instanceId, model.slug);
+      },
+    });
+    return withReasoningLevel(
+      traits,
+      projectEffortLevels?.[projectEffortModelKey(model.instanceId, model.slug)] ??
+        NEW_PROJECT_EFFORT_LEVEL,
+      m,
+    );
+  };
+  /** A pick without the levels popup, such as a jump shortcut, runs at the level its row shows. */
+  const selectModelAtRowLevel: typeof onProviderModelSelect = (instanceId, model, options) => {
+    const shown = instanceId === selectedInstanceId && model === selectedModel;
+    const traits = shown ? null : rowTraits({ instanceId, slug: model, active: false });
+    if (traits) rememberModelOptions(instanceId, model, traits.modelOptions ?? undefined);
+    onProviderModelSelect(instanceId, model, options);
+  };
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -199,7 +292,7 @@ export function ComposerControlsBar(props: {
       multipleModelSelections={multipleModelSelections}
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
-      onProviderModelSelect={onProviderModelSelect}
+      onProviderModelSelect={selectModelAtRowLevel}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
@@ -219,22 +312,49 @@ export function ComposerControlsBar(props: {
       triggerClassName={cn(
         "group/model-trigger",
         MODEL_TRIGGER_STATES,
-        composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        ledge
+          ? "h-6.5 min-w-13 gap-1.5 rounded-lg px-1.75 font-normal text-current hover:text-current [&_svg]:mx-0"
+          : composerControlsCollapsed
+            ? "min-w-13 shrink text-xs!"
+            : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      triggerSuffix={triggerSuffix}
+      triggerDetail={triggerDetail}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
-      footer={
-        <ComposerPickerFooter
-          traits={traitsInput}
+      rowOptions={(model) => {
+        const traits = rowTraits(model);
+        if (!traits) return null;
+        const { detail, hasLevels } = describeModelRowEffort(traits, m);
+        return {
+          detail,
+          // The bolt switches a model's speed and leaves the selection as it is.
+          speed: <ModelRowSpeedToggle traits={rowTraits(model, false)} />,
+          menu: hasLevels
+            ? (close) => (
+                <ModelLevelsMenu
+                  traits={traits}
+                  onPicked={(level) => {
+                    if (level !== null && project) {
+                      rememberProjectEffortLevel(project, model.instanceId, model.slug, level);
+                    }
+                    close();
+                  }}
+                />
+              )
+            : null,
+        };
+      }}
+      providerRowEnd={<ComposerUltracodeToggle traits={traitsInput} />}
+      renderOptions={(showModelOptions) => (
+        <ComposerPickerOptions
+          traits={showModelOptions ? traitsInput : null}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
         />
-      }
+      )}
       terminalOpen={terminalOpen}
       open={modelPickerOpen}
       instanceIndicatorBackground={

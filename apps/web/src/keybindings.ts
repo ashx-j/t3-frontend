@@ -493,12 +493,6 @@ export function shouldShowThreadJumpHintsForModifiers(
   return false;
 }
 
-export function modelPickerJumpCommandForIndex(
-  index: number,
-): ModelPickerJumpKeybindingCommand | null {
-  return MODEL_PICKER_JUMP_KEYBINDING_COMMANDS[index] ?? null;
-}
-
 export function modelPickerJumpIndexFromCommand(command: string): number | null {
   const index = MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.indexOf(
     command as ModelPickerJumpKeybindingCommand,
