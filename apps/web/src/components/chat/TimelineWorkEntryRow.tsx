@@ -100,11 +100,12 @@ const readThreadTitles = (result: AsyncResult.AsyncResult<Record<ThreadId, strin
   AsyncResult.getOrElse(result, () => null);
 
 export function useThreadReadTarget(
-  entry: TimelineWorkEntry,
+  entry: TimelineWorkEntry | undefined,
   sourceEnvironmentId: EnvironmentId,
   canNavigate: boolean,
 ) {
-  const target = threadReadTarget(entry.structuredPayload, sourceEnvironmentId);
+  const target =
+    entry === undefined ? null : threadReadTarget(entry.structuredPayload, sourceEnvironmentId);
   const ref = target?.ref ?? null;
   const remote = ref !== null && ref.environmentId !== sourceEnvironmentId;
   const connectionPhase = useAtomValue(
