@@ -24,13 +24,13 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { PullRequestCopyableCode } from "./PullRequestCopyableCode";
 import {
   PullRequestChecksStatusLine,
-  PullRequestDetailDock,
   PullRequestDetailHeaderBody,
   PullRequestDetailTabBar,
   PullRequestDetailTitleRow,
   PullRequestTitleKind,
 } from "./PullRequestDetailLayout";
 import { PullRequestStateOcticon } from "./PullRequestStateOcticon";
+import { StatusDock } from "../StatusDock";
 import { splitPullRequestTitleKind } from "./pullRequestViewer.logic";
 import {
   PullRequestActorLabel,
@@ -439,7 +439,7 @@ export function PullRequestDetailGhost({
         </section>
       </div>
 
-      <PullRequestDetailDock
+      <StatusDock
         label={gt`${select(
           { term: changeRequestTermKind(terminology) },
           {
@@ -451,13 +451,9 @@ export function PullRequestDetailGhost({
         icon={
           seed && statePresentation ? (
             <PullRequestStateOcticon
-              state={seed.state === "open" && seed.isDraft ? "draft" : seed.state}
-              className={cn(
-                "size-5 shrink-0",
-                seed.state === "open" && !seed.isDraft
-                  ? "text-diff-addition-foreground"
-                  : statePresentation.toneClassName,
-              )}
+              state={seed.state}
+              isDraft={seed.isDraft ?? false}
+              className="size-5"
             />
           ) : (
             <GhostBar className="size-5 rounded-full" />
@@ -480,7 +476,7 @@ export function PullRequestDetailGhost({
         }
       >
         {dockActions}
-      </PullRequestDetailDock>
+      </StatusDock>
     </div>
   );
 }

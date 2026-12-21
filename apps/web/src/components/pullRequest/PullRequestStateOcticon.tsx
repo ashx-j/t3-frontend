@@ -1,5 +1,8 @@
 import type { PullRequestState } from "@t3tools/contracts";
-import type { ComponentProps } from "react";
+
+import { cn } from "~/lib/utils";
+
+import { PULL_REQUEST_STATE_PRESENTATION } from "./pullRequestIcons";
 
 // Path data from GitHub's Octicons (MIT), 16px set. See THIRD_PARTY_NOTICES.md.
 const OCTICON_PATH = {
@@ -12,14 +15,31 @@ const OCTICON_PATH = {
     "M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 5.5a.75.75 0 0 1 .75.75v3.378a2.251 2.251 0 1 1-1.5 0V7.25a.75.75 0 0 1 .75-.75Zm-2.03-5.273a.75.75 0 0 1 1.06 0l.97.97.97-.97a.748.748 0 0 1 1.265.332.75.75 0 0 1-.205.729l-.97.97.97.97a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-.97-.97-.97.97a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l.97-.97-.97-.97a.75.75 0 0 1 0-1.06ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z",
 } as const satisfies Record<PullRequestState | "draft", string>;
 
-/** GitHub's own icon for a pull request state, in the surrounding text color. */
+/** GitHub's own icon for a pull request's state. An open one is the green of the diff stat. */
 export function PullRequestStateOcticon({
   state,
-  ...props
-}: Omit<ComponentProps<"svg">, "children"> & { state: keyof typeof OCTICON_PATH }) {
+  isDraft,
+  className,
+}: {
+  state: PullRequestState;
+  isDraft: boolean;
+  className?: string;
+}) {
+  const shown = state === "open" && isDraft ? "draft" : state;
   return (
-    <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" {...props}>
-      <path d={OCTICON_PATH[state]} />
+    <svg
+      aria-hidden
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      className={cn(
+        "shrink-0",
+        shown === "open"
+          ? "text-diff-addition-foreground"
+          : PULL_REQUEST_STATE_PRESENTATION[shown].toneClassName,
+        className,
+      )}
+    >
+      <path d={OCTICON_PATH[shown]} />
     </svg>
   );
 }

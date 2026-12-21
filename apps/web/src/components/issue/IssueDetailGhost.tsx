@@ -51,7 +51,10 @@ export function IssueDetailGhost({ seed }: { seed?: IssueListEntry | null }) {
             </Button>
           </PullRequestDetailTitleRow>
           {/* Leaves room for the edit button, so the title wraps the same once loaded. */}
-          <h2 className="pr-7 text-base font-semibold leading-snug" dir={textDirection(seed.title)}>
+          <h2
+            className="pr-7 text-xl font-semibold leading-snug text-balance wrap-anywhere"
+            dir={textDirection(seed.title)}
+          >
             {seed.title}
           </h2>
           <PullRequestMetaLine className="text-xs text-muted-foreground">
@@ -69,32 +72,16 @@ export function IssueDetailGhost({ seed }: { seed?: IssueListEntry | null }) {
               </span>
             ) : null}
           </PullRequestMetaLine>
-          {/* Both rows hold the height of the picker button the loaded panel puts in them. */}
-          <div className="flex min-h-6 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="shrink-0">
-              <T>Labels</T>
-            </span>
-            {seed.labels.length === 0 ? (
-              <span>
-                <T context="no labels">none</T>
-              </span>
-            ) : null}
+          {/* Holds the height of the picker buttons the loaded panel puts in this row. */}
+          <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
             {seed.labels.map((label) => (
-              <PullRequestLabelChip key={label.name} label={label} />
+              <PullRequestLabelChip key={label.name} label={label} size="default" />
             ))}
-          </div>
-          <div className="flex min-h-6 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="shrink-0">
-              <T>Assignees</T>
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+              {seed.assignees.map((actor) => (
+                <PullRequestActorLabel key={actor.login} actor={actor} />
+              ))}
             </span>
-            {seed.assignees.length === 0 ? (
-              <span>
-                <T context="no assignees">none</T>
-              </span>
-            ) : null}
-            {seed.assignees.map((actor) => (
-              <PullRequestActorLabel key={actor.login} actor={actor} />
-            ))}
           </div>
         </>
       ) : (

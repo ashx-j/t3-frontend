@@ -205,7 +205,7 @@ export function PullRequestResolveConflictsButton({
             aria-label={handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
           >
             <PullRequestGlyph.conflicting aria-hidden className="size-3.5" />
-            <span className="@max-[24rem]/pr-dock:hidden">
+            <span className="@max-[24rem]/status-dock:hidden">
               {handoff === "conflicts" ? gt`Preparing...` : gt`Resolve conflicts`}
             </span>
           </Button>
@@ -253,7 +253,7 @@ export function PullRequestPrimaryAction({
           render={
             <Badge size="control" variant="info" role="img" aria-label={armedAutoMergeLabel}>
               <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-              <span className="@max-[24rem]/pr-dock:hidden">{armedAutoMergeLabel}</span>
+              <span className="@max-[24rem]/status-dock:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
           label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
@@ -273,7 +273,7 @@ export function PullRequestPrimaryAction({
                 aria-label={gt`Ready for review`}
               >
                 <PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />
-                <span className="@max-[24rem]/pr-dock:hidden">
+                <span className="@max-[24rem]/status-dock:hidden">
                   <T>Ready for review</T>
                 </span>
               </Button>
@@ -314,7 +314,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[24rem]/pr-dock:hidden">
+                <AnimatedWidth className="@max-[24rem]/status-dock:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {autoMergeButtonLabel}
@@ -345,7 +345,7 @@ export function PullRequestPrimaryAction({
           render={
             <Badge size="control" variant="info" role="img" aria-label={armedAutoMergeLabel}>
               <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-              <span className="@max-[24rem]/pr-dock:hidden">{armedAutoMergeLabel}</span>
+              <span className="@max-[24rem]/status-dock:hidden">{armedAutoMergeLabel}</span>
             </Badge>
           }
           label={gt`${{ label: armedAutoMergeLabel }}: the host will merge this on its own once its requirements are met`}
@@ -376,7 +376,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[24rem]/pr-dock:hidden">
+                <AnimatedWidth className="@max-[24rem]/status-dock:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {selectedMergeMethodLabel}

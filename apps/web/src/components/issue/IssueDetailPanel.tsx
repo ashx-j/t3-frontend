@@ -31,14 +31,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatCount } from "@t3tools/shared/usageFormat";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ExternalLinkIcon,
-  TagIcon,
-  UserPlusIcon,
-  UsersIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, TagIcon, UserPlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -63,9 +56,10 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { LRUCache } from "~/lib/lruCache";
-import { PullRequestMetaRow, PullRequestSection } from "../pullRequest/PullRequestSummaryTab";
+import { PullRequestSection } from "../pullRequest/PullRequestSummaryTab";
 import { holdScrollTop } from "../pullRequest/holdLinkedNodeInView";
 import { toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { PullRequestCandidatePicker } from "../pullRequest/PullRequestCandidatePicker";
 import { PullRequestCommentBody } from "../pullRequest/PullRequestCommentBody";
 import { PullRequestDetailTitleRow } from "../pullRequest/PullRequestDetailLayout";
@@ -81,10 +75,14 @@ import {
   PullRequestActorLabel,
   PullRequestLabelChip,
   PullRequestMetaLine,
-  PullRequestStateGlyph,
+  resolvePullRequestState,
 } from "../pullRequest/pullRequestPresentation";
+import { PullRequestStateOcticon } from "../pullRequest/PullRequestStateOcticon";
+import { splitPullRequestTitleKind } from "../pullRequest/pullRequestViewer.logic";
+import { StatusDock } from "../StatusDock";
 import { IssueCommentComposer } from "./IssueCommentComposer";
 import { IssueDetailGhost } from "./IssueDetailGhost";
+import { IssueStateOcticon } from "./IssueStateOcticon";
 import { IssueThreadLinks } from "./IssueThreadLinks";
 import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 import { ReactionBar } from "../pullRequest/PullRequestReactions";
@@ -186,6 +184,7 @@ function IssueLabelPicker({
     <PullRequestCandidatePicker
       icon={<TagIcon className="size-3.5" />}
       label={gt`Change labels`}
+      text={gt({ context: "button that adds a label to an issue" })`Label`}
       allowed={allowed}
       disabledReason={disabledReason}
       open={open}
@@ -315,6 +314,7 @@ function IssueAssigneePicker({
     <PullRequestCandidatePicker
       icon={<UserPlusIcon className="size-3.5" />}
       label={gt`Change assignees`}
+      text={gt({ context: "button that assigns someone to an issue" })`Assignee`}
       allowed={allowed}
       disabledReason={disabledReason}
       open={open}
@@ -372,27 +372,32 @@ function LinkedPullRequestRow({
   scope: string;
   onSelect: (() => void) | null;
 }) {
+  const stateLabel = resolvePullRequestState(link, useMessages()).label;
   const body = (
     <>
-      <PullRequestStateGlyph state={link.state} isDraft={link.isDraft} />
-      <span className="min-w-0 flex-1 truncate text-sm" dir={textDirection(link.title)}>
-        {link.title}
+      <Tooltip>
+        {/* The row is itself a button or a link, so the trigger stays a span. */}
+        <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+          <PullRequestStateOcticon state={link.state} isDraft={link.isDraft} className="size-4" />
+          <span className="sr-only">{stateLabel}</span>
+        </TooltipTrigger>
+        <TooltipPopup>{stateLabel}</TooltipPopup>
+      </Tooltip>
+      <span className="shrink-0 font-medium tabular-nums">
+        {link.repository.toLowerCase() === scope.toLowerCase() ? "" : link.repository}#{link.number}
       </span>
-      <PullRequestMetaLine className="shrink-0 text-xs text-muted-foreground">
-        {link.closesIssue ? (
-          <span>
-            <T>Closes this issue</T>
-          </span>
-        ) : null}
-        <span className="tabular-nums">
-          {link.repository.toLowerCase() === scope.toLowerCase() ? "" : link.repository}#
-          {link.number}
+      <span className="min-w-0 flex-1 truncate" dir={textDirection(link.title)}>
+        {splitPullRequestTitleKind(link.title).text}
+      </span>
+      {link.closesIssue ? (
+        <span className="shrink-0 text-muted-foreground">
+          <T>Closes this issue</T>
         </span>
-      </PullRequestMetaLine>
+      ) : null}
     </>
   );
   const className =
-    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent";
+    "flex w-full cursor-pointer items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2 text-left text-xs hover:bg-accent";
   return onSelect ? (
     <button
       type="button"
@@ -653,50 +658,39 @@ export function IssueDetailPanel({
     refreshIssueLists(environmentId);
   };
 
-  const currentStateIcon = (
-    <currentState.Icon
-      aria-hidden
-      className={cn("size-3.5 shrink-0", currentState.toneClassName)}
-    />
+  // `named` is false where the trigger's own text names it.
+  const stateMenu = (trigger: ReactNode, named: boolean) => (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="xs"
+            variant="outline"
+            className="max-w-full min-w-0 shrink"
+            {...(named ? { "aria-label": gt`Issue state, ${{ state: currentState.label }}` } : {})}
+            disabled={changingState}
+          />
+        }
+      >
+        {trigger}
+        <ChevronDownIcon aria-hidden className="size-3" />
+      </MenuTrigger>
+      <MenuPopup align="start" side="top">
+        {otherStates.map((state) => (
+          <MenuItem key={state.name} onClick={() => void moveTo(state.name)}>
+            <IssueStateOcticon state={state} className="size-3.5" />
+            {state.name}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
-  const stateControl: ReactNode =
-    otherStates.length > 0 ? (
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              size="xs"
-              variant="outline"
-              aria-label={gt`Issue state, ${{ state: currentState.label }}`}
-              disabled={changingState}
-            />
-          }
-        >
-          {currentStateIcon}
-          {currentState.label}
-          <ChevronDownIcon aria-hidden className="size-3" />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {otherStates.map((state) => {
-            const presentation = issueStatePresentation(state);
-            return (
-              <MenuItem key={state.name} onClick={() => void moveTo(state.name)}>
-                <presentation.Icon
-                  aria-hidden
-                  className={cn("size-3.5 shrink-0", presentation.toneClassName)}
-                />
-                {state.name}
-              </MenuItem>
-            );
-          })}
-        </MenuPopup>
-      </Menu>
-    ) : (
-      <span className="flex shrink-0 items-center gap-1 font-medium">
-        {currentStateIcon}
-        {currentState.label}
-      </span>
-    );
+  const stateLabel = (
+    <>
+      <IssueStateOcticon state={detail.state} className="size-3.5" />
+      <span className="min-w-0 truncate">{currentState.label}</span>
+    </>
+  );
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -736,7 +730,6 @@ export function IssueDetailPanel({
               <ExternalLinkIcon aria-hidden className="size-2.5" />
             </InlineButton>
             <span className="flex-1" />
-            {stateControl}
             <IssueThreadLinks
               key={`${environmentId}:${detail.url}`}
               environmentId={environmentId}
@@ -811,9 +804,9 @@ export function IssueDetailPanel({
               </Button>
             </form>
           ) : (
-            <PullRequestDetailTitleRow className="group mt-1 gap-1">
+            <PullRequestDetailTitleRow className="group mt-1.5 items-start gap-1">
               <h2
-                className="min-w-0 flex-1 text-base font-semibold leading-snug"
+                className="min-w-0 flex-1 text-xl font-semibold leading-snug text-balance wrap-anywhere"
                 dir={textDirection(detail.title)}
               >
                 {detail.title}
@@ -852,6 +845,65 @@ export function IssueDetailPanel({
             )}
           </PullRequestMetaLine>
 
+          {detail.linkedPullRequests.length > 0 ? (
+            <ul aria-label={gt`Linked pull requests`} className="mt-3 flex flex-col gap-1.5">
+              {detail.linkedPullRequests.map((link) => (
+                <li key={`${link.repository}#${link.number}`}>
+                  <LinkedPullRequestRow
+                    link={link}
+                    scope={detail.scope}
+                    onSelect={
+                      onSelectPullRequest
+                        ? () =>
+                            onSelectPullRequest({
+                              projectId: reference.projectId,
+                              ...host,
+                              repository: link.repository,
+                              number: link.number,
+                            })
+                        : null
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="mt-3 flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+            {detail.labels.map((label) => (
+              <PullRequestLabelChip
+                key={label.name}
+                label={label}
+                size="default"
+                className="max-w-48"
+              />
+            ))}
+            {detail.capabilities.labels ? (
+              <IssueLabelPicker
+                environmentId={environmentId}
+                reference={reference}
+                detail={detail}
+                allowed={canLabel}
+                disabledReason={blocked ?? gt`Changing labels needs triage access on this tracker.`}
+              />
+            ) : null}
+            <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+              {detail.assignees.map((actor) => (
+                <PullRequestActorLabel key={actor.login} actor={actor} />
+              ))}
+              {detail.capabilities.assignees ? (
+                <IssueAssigneePicker
+                  environmentId={environmentId}
+                  reference={reference}
+                  detail={detail}
+                  allowed={canAssign}
+                  disabledReason={
+                    blocked ?? gt`Changing assignees needs triage access on this tracker.`
+                  }
+                />
+              ) : null}
+            </span>
+          </div>
           <WorkflowRunsAbout item={workflowRunsAboutIssue(reference, detail)} />
         </div>
 
@@ -902,91 +954,6 @@ export function IssueDetailPanel({
             ) : null}
           </div>
         </PullRequestSection>
-
-        <div className="space-y-2 px-4 pb-3">
-          <PullRequestMetaRow icon={<TagIcon className="size-3.5" />} label={gt`Labels`}>
-            <span className="flex min-w-0 flex-wrap items-center gap-1">
-              {detail.labels.length === 0 ? (
-                <span className="text-muted-foreground">
-                  <T context="no labels">None</T>
-                </span>
-              ) : (
-                detail.labels.map((label) => (
-                  <PullRequestLabelChip
-                    key={label.name}
-                    label={label}
-                    size="default"
-                    className="max-w-48"
-                  />
-                ))
-              )}
-              {detail.capabilities.labels ? (
-                <IssueLabelPicker
-                  environmentId={environmentId}
-                  reference={reference}
-                  detail={detail}
-                  allowed={canLabel}
-                  disabledReason={
-                    blocked ?? gt`Changing labels needs triage access on this tracker.`
-                  }
-                />
-              ) : null}
-            </span>
-          </PullRequestMetaRow>
-          <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Assignees`}>
-            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {detail.assignees.length === 0 ? (
-                <span className="text-muted-foreground">
-                  <T context="no assignees">None</T>
-                </span>
-              ) : (
-                detail.assignees.map((actor) => (
-                  <PullRequestActorLabel key={actor.login} actor={actor} />
-                ))
-              )}
-              {detail.capabilities.assignees ? (
-                <IssueAssigneePicker
-                  environmentId={environmentId}
-                  reference={reference}
-                  detail={detail}
-                  allowed={canAssign}
-                  disabledReason={
-                    blocked ?? gt`Changing assignees needs triage access on this tracker.`
-                  }
-                />
-              ) : null}
-            </span>
-          </PullRequestMetaRow>
-        </div>
-
-        {detail.linkedPullRequests.length > 0 ? (
-          <PullRequestSection
-            key={`linked:${detail.url}`}
-            openKey={`${scrollKey}:linked`}
-            title={gt`Linked pull requests`}
-          >
-            <div className="flex flex-col gap-1">
-              {detail.linkedPullRequests.map((link) => (
-                <LinkedPullRequestRow
-                  key={`${link.repository}#${link.number}`}
-                  link={link}
-                  scope={detail.scope}
-                  onSelect={
-                    onSelectPullRequest
-                      ? () =>
-                          onSelectPullRequest({
-                            projectId: reference.projectId,
-                            ...(reference.host === undefined ? {} : { host: reference.host }),
-                            repository: link.repository,
-                            number: link.number,
-                          })
-                      : null
-                  }
-                />
-              ))}
-            </div>
-          </PullRequestSection>
-        ) : null}
 
         <PullRequestSection
           key={`activity:${detail.url}`}
@@ -1098,10 +1065,32 @@ export function IssueDetailPanel({
           environmentId={environmentId}
           reference={reference}
           issueUrl={detail.url}
-          blocked={canComment ? null : (blocked ?? gt`You cannot comment here.`)}
           audiences={detail.commentAudiences === true}
+          blocked={canComment ? null : (blocked ?? gt`You cannot comment here.`)}
+          status={
+            otherStates.length > 0 ? (
+              stateMenu(stateLabel, true)
+            ) : (
+              <span className="flex min-w-0 items-center gap-1.5 px-1 text-xs font-medium">
+                {stateLabel}
+              </span>
+            )
+          }
         />
-      ) : null}
+      ) : (
+        <StatusDock
+          label={gt`Issue status`}
+          icon={<IssueStateOcticon state={detail.state} className="size-5" />}
+          status={currentState.label}
+        >
+          {otherStates.length > 0
+            ? stateMenu(
+                <T context="button that opens the list of states an issue can move to">Move to</T>,
+                false,
+              )
+            : null}
+        </StatusDock>
+      )}
     </div>
   );
 }

@@ -34,7 +34,12 @@ import {
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotIcon,
+  CirclePauseIcon,
   HourglassIcon,
+  MessageCircleQuestionIcon,
   MoonIcon,
   SquareIcon,
 } from "lucide-react";
@@ -49,6 +54,7 @@ import {
 } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
+import { StatusDock } from "../StatusDock";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShellSelector } from "../../state/entities";
@@ -105,6 +111,9 @@ export interface WorkflowThreadTarget {
 const SAID_SHOWN = 320;
 
 // What waits on a person is what they came for, so it is in view when the run opens.
+// Scrolled into view, a card stops above the status dock instead of under it.
+const CLEAR_OF_DOCK = "scroll-mb-24";
+
 const revealOnMount = (element: HTMLElement | null) => {
   element?.scrollIntoView({ block: "nearest" });
 };
@@ -183,6 +192,19 @@ const WORKFLOW_TONE_CLASS: Record<WorkflowRunTone, string> = {
   quiet: "text-muted-foreground",
   done: "text-success-foreground",
 };
+
+const WORKFLOW_TONE_ICON = {
+  input: MessageCircleQuestionIcon,
+  failed: CirclePauseIcon,
+  working: CircleDotIcon,
+  quiet: CircleDashedIcon,
+  done: CircleCheckIcon,
+} as const satisfies Record<WorkflowRunTone, typeof CircleDotIcon>;
+
+function WorkflowStateIcon({ tone }: { readonly tone: WorkflowRunTone }) {
+  const Icon = WORKFLOW_TONE_ICON[tone];
+  return <Icon aria-hidden className={cn("size-5 shrink-0", WORKFLOW_TONE_CLASS[tone])} />;
+}
 
 export function WorkflowStateWord({ node }: { readonly node: WorkflowRunNode }) {
   const m = useMessages();
@@ -328,6 +350,7 @@ export function WorkflowRunFeed({
     reportFailure(gt`Could not cancel the run`, result);
   };
   const ended = run.endedAt !== null;
+  const state = workflowRunState(node, m);
   const ranMs = ended
     ? Date.parse(run.endedAt) - Date.parse(run.startedAt)
     : wholeSeconds(nowMs - Date.parse(run.startedAt));
@@ -423,7 +446,7 @@ export function WorkflowRunFeed({
     ...(ended ? ["end"] : []),
   ]);
   // A run that finished opens on what it came to: its result when that says more than the last
-  // answer, else the last agent's reply. The header already says it is done.
+  // answer, else the last agent's reply. The dock already says it is done.
   const lastAnswer = beats.findLast((beat) => beat.kind === "ask" && beat.status === "completed");
   const answered = lastAnswer === undefined ? null : workflowAnswer(lastAnswer.result);
   const resultSaysMore =
@@ -517,7 +540,10 @@ export function WorkflowRunFeed({
 
   return (
     <AnswerDrafts.Provider value={answerDrafts}>
-      <article aria-label={run.title} className="flex w-full min-w-0 flex-col px-5 pt-5 pb-10">
+      <article
+        aria-label={run.title}
+        className="mx-auto flex min-h-full w-full max-w-5xl min-w-0 flex-col px-5 pt-5"
+      >
         <header className="space-y-1">
           {context}
           <Button
@@ -541,24 +567,9 @@ export function WorkflowRunFeed({
               </T>
             </button>
           )}
-          <div className="flex items-center gap-2">
-            <h2 className="min-w-0 flex-1 text-base font-semibold break-words">
-              <bdi dir={textDirection(run.title)}>{run.title}</bdi>
-            </h2>
-            <WorkflowStateWord node={node} />
-            {ended ? null : (
-              <Button
-                size="xs"
-                variant="ghost-destructive"
-                disabled={busy || !canCancel}
-                title={gt`Cancel run`}
-                onClick={() => void cancelRun()}
-              >
-                <SquareIcon className="size-2.5 fill-current" />
-                {gt`Stop`}
-              </Button>
-            )}
-          </div>
+          <h2 className="min-w-0 text-xl leading-snug font-semibold text-balance break-words">
+            <bdi dir={textDirection(run.title)}>{run.title}</bdi>
+          </h2>
           <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <WorkflowChip name={run.workflow} />
             <span>{run.workflow}</span>
@@ -571,16 +582,6 @@ export function WorkflowRunFeed({
                 </Var>
               </T>
             </span>
-            {run.status === "paused" ? null : (
-              <>
-                <span aria-hidden>·</span>
-                <span>
-                  {ended
-                    ? gt`took ${{ duration: formatDuration(ranMs, m) }}`
-                    : gt`${{ duration: formatDuration(ranMs, m) }} so far`}
-                </span>
-              </>
-            )}
             {run.retired ? (
               <>
                 <span aria-hidden>·</span>
@@ -661,7 +662,7 @@ export function WorkflowRunFeed({
             <section
               ref={panel}
               aria-label={gt`What happened`}
-              className="min-w-0 flex-1 border-t border-border pt-4 @2xl/feed:sticky @2xl/feed:top-4 @2xl/feed:self-stretch @2xl/feed:border-t-0 @2xl/feed:border-s @2xl/feed:ps-6 @2xl/feed:pt-1"
+              className="min-w-0 flex-1 scroll-mb-24 border-t border-border pt-4 @2xl/feed:sticky @2xl/feed:top-4 @2xl/feed:self-stretch @2xl/feed:border-t-0 @2xl/feed:border-s @2xl/feed:ps-6 @2xl/feed:pt-1"
             >
               {shownBeat !== undefined ? (
                 // Keyed by the step: a reason typed for one question must not follow to the next.
@@ -708,6 +709,33 @@ export function WorkflowRunFeed({
             </section>
           </div>
         )}
+        <div className="sticky bottom-0 z-20 -mx-2.5 mt-auto pt-6">
+          <StatusDock
+            label={gt`Run status`}
+            icon={<WorkflowStateIcon tone={state.tone} />}
+            status={state.word}
+            detail={
+              run.status === "paused"
+                ? null
+                : ended
+                  ? gt`took ${{ duration: formatDuration(ranMs, m) }}`
+                  : gt`${{ duration: formatDuration(ranMs, m) }} so far`
+            }
+          >
+            {ended ? null : (
+              <Button
+                size="sm"
+                variant="ghost-destructive"
+                disabled={busy || !canCancel}
+                title={gt`Cancel run`}
+                onClick={() => void cancelRun()}
+              >
+                <SquareIcon className="size-2.5 fill-current" />
+                {gt`Stop`}
+              </Button>
+            )}
+          </StatusDock>
+        </div>
       </article>
     </AnswerDrafts.Provider>
   );
@@ -1210,7 +1238,7 @@ function WorkflowTimeline({
       ),
     });
   }
-  // A finished run needs no closing row: the header says so, and the last step is the end.
+  // A finished run needs no closing row: the dock says so, and the last step is the end.
   if (end !== null && !completed) {
     const endedMs = Date.parse(node.run.endedAt ?? node.run.updatedAt);
     items.push({
@@ -1467,7 +1495,7 @@ function FeedCard({
     <section
       ref={reveal ? revealOnMount : undefined}
       aria-label={label}
-      className={cn("min-w-0", CARD_TONE[tone])}
+      className={cn("min-w-0", CLEAR_OF_DOCK, CARD_TONE[tone])}
     >
       {children}
     </section>
@@ -1944,7 +1972,7 @@ function WorkflowPauseCard({
           </>
         }
         action={
-          <Button size="compact" disabled={disabled} onClick={onResume}>
+          <Button size="compact" variant="contrast" disabled={disabled} onClick={onResume}>
             <T>Resume</T>
           </Button>
         }
@@ -2077,7 +2105,7 @@ function WorkflowQuestionCard({
           <div key={choice.value} className="flex flex-col items-start gap-1">
             <Button
               size="sm"
-              variant={index === 0 ? "default" : "outline"}
+              variant={index === 0 ? "contrast" : "outline"}
               disabled={busy || !canAnswer}
               onClick={() => void choose(choice)}
             >

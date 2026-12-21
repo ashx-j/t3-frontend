@@ -9,7 +9,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@t3tools/contracts";
 import { useMessages, msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
-import { useContext, useRef } from "react";
+import { useContext, useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -36,6 +36,7 @@ export function IssueCommentComposer({
   issueUrl,
   blocked,
   audiences,
+  status,
 }: {
   environmentId: EnvironmentId;
   reference: IssueRef;
@@ -44,6 +45,8 @@ export function IssueCommentComposer({
   blocked: string | null;
   /** Each comment is an internal note unless the viewer picks a reply to the customer. */
   audiences: boolean;
+  /** Where the issue stands, shown at the start of the row that holds the send button. */
+  status?: ReactNode;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -144,6 +147,9 @@ export function IssueCommentComposer({
               />
             </TextFieldDictationCover>
             <div className="flex flex-wrap items-center justify-end gap-2 px-2.5 pb-2.5">
+              {status ? (
+                <div className="flex min-w-0 flex-1 basis-0 items-center">{status}</div>
+              ) : null}
               {audiences ? (
                 <Menu>
                   <MenuTrigger

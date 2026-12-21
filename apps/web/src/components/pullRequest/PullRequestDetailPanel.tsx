@@ -102,7 +102,6 @@ import { toastManager } from "../ui/toast";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   PullRequestChecksStatusLine,
-  PullRequestDetailDock,
   PullRequestDetailHeaderBody,
   PullRequestDiffRatio,
   PullRequestPrivateBadge,
@@ -138,6 +137,7 @@ import { PullRequestMarkdownContext } from "./PullRequestMarkdown";
 import { pullRequestMarkdownExtensions } from "./pullRequestMarkdown.logic";
 import { PullRequestComposer } from "./PullRequestComposer";
 import { PullRequestPeople } from "./PullRequestPeople";
+import { StatusDock } from "../StatusDock";
 import { PullRequestStateOcticon } from "./PullRequestStateOcticon";
 import {
   pullRequestDockStatusLabel,
@@ -2576,7 +2576,7 @@ export function PullRequestDetailPanel({
       </div>
 
       {detail && dockStatus ? (
-        <PullRequestDetailDock
+        <StatusDock
           label={gt`${select(
             { term: changeRequestTermKind(terminology) },
             {
@@ -2587,13 +2587,9 @@ export function PullRequestDetailPanel({
           )} status`}
           icon={
             <PullRequestStateOcticon
-              state={detail.state === "open" && detail.isDraft ? "draft" : detail.state}
-              className={cn(
-                "size-5 shrink-0",
-                detail.state === "open" && !detail.isDraft
-                  ? "text-diff-addition-foreground"
-                  : statePresentation?.toneClassName,
-              )}
+              state={detail.state}
+              isDraft={detail.isDraft}
+              className="size-5"
             />
           }
           status={pullRequestDockStatusLabel(dockStatus, resolve)}
@@ -2639,7 +2635,7 @@ export function PullRequestDetailPanel({
             perform={perform}
             resolveConflicts={resolveConflictsControl}
           />
-        </PullRequestDetailDock>
+        </StatusDock>
       ) : null}
     </div>
   );

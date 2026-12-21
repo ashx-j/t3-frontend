@@ -1028,7 +1028,7 @@ export function prStatusIndicator(
   };
 }
 
-export function ChangeRequestStatusIcon({
+function ChangeRequestStatusIcon({
   state,
   isDraft = false,
   className,

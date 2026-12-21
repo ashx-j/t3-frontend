@@ -30,7 +30,7 @@
     {
       "bundles": ["desktop", "web"],
       "license": "MIT",
-      "name": "GitHub Octicons pull request icons",
+      "name": "GitHub Octicons pull request and issue icons",
       "sourceUrl": "https://github.com/primer/octicons/tree/v19.15.0/icons",
       "generatedNotices": [
         {

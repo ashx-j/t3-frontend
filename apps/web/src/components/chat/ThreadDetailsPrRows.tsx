@@ -33,6 +33,7 @@ import {
   prStatusIndicator,
   useThreadDisplayedPullRequest,
 } from "../ThreadStatusIndicators";
+import { splitPullRequestTitleKind } from "../pullRequest/pullRequestViewer.logic";
 
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
 
@@ -73,7 +74,7 @@ function ThreadDetailsPrLinkRow({
       reference={link}
       status={prStatusIndicator(pr, linked?.sourceControlProvider, m)}
       project={project}
-      label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
+      label={`#${link.number}${pr?.title ? `: ${splitPullRequestTitleKind(pr.title).text}` : ""}`}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
       composerTarget={composerTarget}
@@ -203,7 +204,7 @@ export function ThreadDetailsThreadPrRows({
       reference={currentLink}
       status={displayed.status}
       project={rowProject}
-      label={`#${number}${pr?.title.trim() ? `: ${pr.title}` : ""}`}
+      label={`#${number}${pr?.title.trim() ? `: ${splitPullRequestTitleKind(pr.title).text}` : ""}`}
       onOpen={(event) => openPrLink(event, url)}
       composerTarget={composerTarget}
       {...(onActed ? { onActed } : {})}

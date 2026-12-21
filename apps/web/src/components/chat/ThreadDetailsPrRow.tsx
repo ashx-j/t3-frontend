@@ -7,6 +7,8 @@ import { PullRequestChangeBreakdownRows } from "../pullRequest/PullRequestChange
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { preloadPullRequestDetailPanel } from "./rightPanelSurfacePreload";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { PullRequestStateOcticon } from "../pullRequest/PullRequestStateOcticon";
+import { splitPullRequestTitleKind } from "../pullRequest/pullRequestViewer.logic";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ProjectId, PullRequestRef } from "@t3tools/contracts";
@@ -58,11 +60,7 @@ import {
   writeHandoffToComposer,
   type PullRequestThreadTask,
 } from "../pullRequest/usePullRequestActions";
-import {
-  ChangeRequestStatusIcon,
-  type PrStatusIndicator,
-  type ThreadPr,
-} from "../ThreadStatusIndicators";
+import { type PrStatusIndicator, type ThreadPr } from "../ThreadStatusIndicators";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -268,19 +266,14 @@ export function ThreadDetailsPrRow({
           },
           m,
         );
-  const icon = statePresentation ? (
-    <statePresentation.Icon
-      aria-hidden
-      className={cn("size-4 shrink-0", statePresentation.toneClassName)}
-    />
-  ) : pr && status ? (
-    <ChangeRequestStatusIcon
-      state={pr.state}
-      className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, status.colorClass)}
-    />
-  ) : (
-    <PullRequestGlyph.pullRequest className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-  );
+  const icon =
+    detail !== null ? (
+      <PullRequestStateOcticon state={detail.state} isDraft={detail.isDraft} className="size-4" />
+    ) : pr ? (
+      <PullRequestStateOcticon state={pr.state} isDraft={pr.isDraft === true} className="size-4" />
+    ) : (
+      <PullRequestGlyph.pullRequest className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+    );
 
   const stateLabel = (
     statePresentation ??
@@ -589,7 +582,7 @@ export function ThreadDetailsPrRow({
       {detail !== null && (showChecks || trailingAction !== null || watching) ? (
         <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-end gap-x-2 pe-1">
           <div className="flex min-w-0 grow basis-36 flex-col">
-            {openRow(detail.title, "heading")}
+            {openRow(splitPullRequestTitleKind(detail.title).text, "heading")}
             {showChecks && checksRollup !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}
@@ -608,7 +601,13 @@ export function ThreadDetailsPrRow({
                   variant="ghost"
                   size="sm"
                   part="meta"
-                  tone={trailingAction.destructive ? "destructive" : "primary"}
+                  tone={
+                    trailingAction.destructive
+                      ? "destructive"
+                      : rowAction === "merge"
+                        ? "contrast"
+                        : "primary"
+                  }
                   disabled={actionPending || handoff !== null}
                   onClick={trailingAction.onClick}
                 />
