@@ -1264,6 +1264,18 @@ export function resolveWorkingStartedAt(
   return resolveThreadWorkingStartedAt(thread);
 }
 
+/**
+ * A waiting thread counts from the start of the work it paused, so its timer never restarts
+ * mid-work. The thread shell carries no work start once a run ends, so the latest run's own start
+ * stands in for it.
+ */
+export function resolveWaitingStartedAt(
+  thread: Pick<SidebarThreadSummary, "latestRun" | "runtime">,
+): string | null {
+  const run = thread.latestRun;
+  return resolveThreadWorkingStartedAt(thread) ?? run?.startedAt ?? run?.requestedAt ?? null;
+}
+
 export function resolveThreadStatusPill(input: {
   thread: ThreadStatusInput;
 }): ThreadStatusPill | null {

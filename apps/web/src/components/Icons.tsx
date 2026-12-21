@@ -589,9 +589,15 @@ export const GoogleIcon: Icon = (props) => (
 function FilledGlyphIcon({
   shape,
   glyph,
+  glyphWidth = 2.5,
   accent,
   ...props
-}: SVGProps<SVGSVGElement> & { shape: ReactNode; glyph?: string; accent?: string }) {
+}: SVGProps<SVGSVGElement> & {
+  shape: ReactNode;
+  glyph?: string;
+  glyphWidth?: number;
+  accent?: string;
+}) {
   const maskId = useId();
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
@@ -602,7 +608,7 @@ function FilledGlyphIcon({
             d={glyph}
             fill="none"
             stroke="black"
-            strokeWidth="2.5"
+            strokeWidth={glyphWidth}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -617,29 +623,32 @@ function FilledGlyphIcon({
 }
 
 const DISC = <circle cx="12" cy="12" r="10" />;
+const QUESTION_MARK = "M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3M12 17h.01";
 
 export const CircleCheckFilledIcon: Icon = (props) => (
-  <FilledGlyphIcon shape={DISC} glyph="m7.5 12 3 3 6-6" {...props} />
+  <FilledGlyphIcon shape={DISC} glyph="m8.5 12 2.5 2.5 4.5-4.5" {...props} />
 );
 
 export const CircleAlertFilledIcon: Icon = (props) => (
-  <FilledGlyphIcon shape={DISC} glyph="M12 7v5.5M12 16.5h.01" {...props} />
+  <FilledGlyphIcon shape={DISC} glyph="M12 7.5v5M12 16.5h.01" {...props} />
 );
 
-export const CircleHelpFilledIcon: Icon = (props) => (
+export const MessageCircleQuestionFilledIcon: Icon = (props) => (
   <FilledGlyphIcon
-    shape={DISC}
-    glyph="M9.1 9a3 3 0 0 1 5.82 1c0 2-2.91 3-2.91 3M12 17h.01"
+    shape={
+      <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719z" />
+    }
+    glyph={QUESTION_MARK}
     {...props}
   />
 );
 
-export const ShieldAlertFilledIcon: Icon = (props) => (
+export const ShieldQuestionFilledIcon: Icon = (props) => (
   <FilledGlyphIcon
     shape={
       <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
     }
-    glyph="M12 8v4M12 16h.01"
+    glyph={QUESTION_MARK}
     {...props}
   />
 );
@@ -657,23 +666,30 @@ export const UserAlertFilledIcon: Icon = (props) => (
   />
 );
 
+// The ring cut around the head keeps it apart from the shoulders once both are filled.
 export const UserFilledIcon: Icon = (props) => (
   <FilledGlyphIcon
     shape={
       <>
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 21a8 8 0 0 1 16 0z" />
+        <circle cx="12" cy="8" r="4.5" />
+        <path d="M20 21a8 8 0 0 0-16 0z" />
       </>
     }
+    glyph="M5.5 8a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0"
+    glyphWidth={1.5}
     {...props}
   />
 );
 
 export const AlarmClockFilledIcon: Icon = (props) => (
   <FilledGlyphIcon
-    shape={<circle cx="12" cy="13" r="8" />}
-    glyph="M12 9.5V13l2.25 2"
-    accent="M5 3 2 6m20 0-3-3"
+    shape={
+      <>
+        <circle cx="12" cy="13" r="8" />
+        <path d="M5 3 2 6M22 6l-3-3M6.38 18.7 4 21M17.64 18.67 20 21" />
+      </>
+    }
+    glyph="M12 9v4l2 2"
     {...props}
   />
 );

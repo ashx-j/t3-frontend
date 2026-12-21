@@ -1047,13 +1047,13 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [64, 64, 64, 64, 64] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 64, 64, 64, 64],
     },
     {
       name: "everything on one line",
@@ -1074,7 +1074,7 @@ describe("sidebar thread card layout", () => {
         bottom: [],
         hidden: ["environment"],
       },
-      heights: [40, 40, 40, 40, 40],
+      heights: [44, 44, 44, 44, 44],
     },
     {
       name: "fixed height",
@@ -1085,7 +1085,7 @@ describe("sidebar thread card layout", () => {
         // An older layout that kept only one line still means a fixed height.
         keep: ["bottom"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [88, 88, 88, 88, 88],
     },
     {
       // A kept line with nothing on it still folds.
@@ -1097,7 +1097,7 @@ describe("sidebar thread card layout", () => {
         hidden: ["projectName", "terminals", "issues"],
         keep: ["middle", "bottom"],
       },
-      heights: [58, 58, 58, 58, 58],
+      heights: [64, 64, 64, 64, 64],
     },
     {
       name: "fixed height with only the title",
@@ -1118,7 +1118,7 @@ describe("sidebar thread card layout", () => {
         ],
         keep: ["middle", "bottom"],
       },
-      heights: [64, 64, 64, 64, 64],
+      heights: [68, 68, 68, 68, 68],
     },
     {
       name: "fixed height with only agents under the title",
@@ -1129,7 +1129,7 @@ describe("sidebar thread card layout", () => {
         hidden: ["branch", "terminals", "pullRequest", "issues", "time"],
         keep: ["middle", "bottom"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [88, 88, 88, 88, 88],
     },
     {
       // The time keeps a sparse card's last line, so that line never folds.
@@ -1139,20 +1139,20 @@ describe("sidebar thread card layout", () => {
         middle: ["title"],
         bottom: ["branch", "spacer", "time"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [88, 88, 88, 88, 88],
     },
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.
       name: "title wrapping onto two lines",
       layout: { middle: ["title:wrap"] },
-      heights: [82, 102, 82, 82, 82],
-      reserved: [82, 82, 82, 82, 82],
+      heights: [88, 108, 88, 88, 88],
+      reserved: [88, 88, 88, 88, 88],
     },
     {
       // Same height reserves the second line on every card.
       name: "title wrapping, same height",
       layout: { middle: ["title:wrap"], keep: ["middle", "bottom"] },
-      heights: [102, 102, 102, 102, 102],
+      heights: [108, 108, 108, 108, 108],
     },
     {
       // On the top line hover controls narrow the title, so it reserves both lines to not jump.
@@ -1163,7 +1163,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
         hidden: ["projectName"],
       },
-      heights: [78, 78, 78, 78, 78],
+      heights: [84, 84, 84, 84, 84],
     },
     {
       // With the time hidden, a status still shows, at the end of the top line.
@@ -1174,7 +1174,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "spacer", "terminals", "pullRequest", "issues", "agents"],
         hidden: ["time"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [88, 88, 88, 88, 88],
     },
     {
       // A time that ends the top line sits in the status slot, even after agents fold into it.
@@ -1185,7 +1185,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "agents"],
         hidden: ["projectName", "terminals", "pullRequest", "issues", "environment"],
       },
-      heights: [40, 58, 58, 58, 58],
+      heights: [44, 64, 64, 64, 64],
     },
     {
       name: "compact forms",
@@ -1194,7 +1194,7 @@ describe("sidebar thread card layout", () => {
         middle: ["title", "environment:compact"],
         bottom: ["terminals", "pullRequest", "issues", "spacer", "agents"],
       },
-      heights: [64, 64, 82, 64, 64],
+      heights: [68, 68, 88, 68, 68],
     },
     {
       name: "empty middle, title on the bottom line",
@@ -1203,7 +1203,7 @@ describe("sidebar thread card layout", () => {
         middle: [],
         bottom: ["title", "branch", "pullRequest", "issues", "agents"],
       },
-      heights: [62, 62, 62, 62, 62],
+      heights: [68, 68, 68, 68, 68],
     },
     // Threads on two machines show the environment; the long thread lives on the second one.
     {
@@ -1213,7 +1213,7 @@ describe("sidebar thread card layout", () => {
         middle: ["title"],
         bottom: ["environment:wide", "branch", "spacer", "pullRequest", "issues", "agents"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [88, 88, 88, 88, 88],
       environments: 2,
     },
     {
@@ -1223,7 +1223,8 @@ describe("sidebar thread card layout", () => {
         middle: [],
         bottom: ["branch", "spacer", "pullRequest", "agents"],
       },
-      heights: [40, 58, 58, 58, 58],
+      // The project name, left unplaced here, takes its default place on the bottom line.
+      heights: [64, 64, 64, 64, 64],
       environments: 2,
     },
   ])("$name: every card fits the height it reserves", async (row) => {

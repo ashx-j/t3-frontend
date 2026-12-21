@@ -240,23 +240,15 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onKeyDown={handleKeyDown}
       >
         <div
-          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
+          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-2.5"
           style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
-            <SquarePenIcon aria-hidden className={draftPenClassName} />
-            {props.project ? (
-              <ProjectFavicon
-                project={props.project}
-                fallbackProjects={props.projectIconFallbacks}
-                className="size-4 shrink-0"
-              />
-            ) : null}
             <span
-              className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              className="min-w-0 flex-1 truncate text-start text-sm font-medium text-foreground/90"
+              dir={markdownProseDirection(preview)}
             >
-              {props.projectDisplayName}
+              {preview}
             </span>
             <span
               className={cn(
@@ -284,11 +276,21 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
             </span>
           </div>
-          <div
-            className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
-            dir={markdownProseDirection(preview)}
-          >
-            {preview}
+          <div className="mt-1 flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
+            <SquarePenIcon aria-hidden className={draftPenClassName} />
+            {props.project ? (
+              <ProjectFavicon
+                project={props.project}
+                fallbackProjects={props.projectIconFallbacks}
+                className="size-4 shrink-0"
+              />
+            ) : null}
+            <span
+              className="min-w-0 truncate"
+              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+            >
+              {props.projectDisplayName}
+            </span>
           </div>
         </div>
       </div>
