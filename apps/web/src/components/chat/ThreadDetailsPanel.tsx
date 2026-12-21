@@ -359,11 +359,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+            {/* The padding keeps the bubbles' shadows inside the scroll area's clip. */}
+            <div className="group/details-items flex flex-col gap-2 px-2 pb-4">
+              <ThreadDetailsBlocks order={order} blocks={blocks} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
-              <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">
+              <div
+                data-section-card
+                className="dropdown-glass rounded-2xl p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden"
+              >
                 <ThreadDetailsControl
                   size="xs"
                   variant="ghost"
