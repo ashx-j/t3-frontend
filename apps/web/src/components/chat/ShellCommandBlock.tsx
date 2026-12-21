@@ -107,7 +107,7 @@ export function ShellCommandBlock({
   const m = useMessages();
   const code = withVisibleControlCharacters(command?.trim() ?? "");
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text">
+    <div className="shell-command-block overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text">
       {code || status ? (
         <div className="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5">
           {code ? (
