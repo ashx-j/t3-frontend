@@ -12784,12 +12784,12 @@
   "0b1272e86761a7d9": "_Ingen beskrivning angiven._",
   "7a35b2050efbd057": ["Aktivitet (", ["count"], ")"],
   "7bab2b82defa0500": "Du kan inte kommentera här.",
-  "c612fcb926be0290": "Issue status",
+  "c612fcb926be0290": "Ärendestatus",
   "516def6f5a881e00": "Stänger det här ärendet",
   "54420465784bb1bd": "Läs in äldre kommentarer",
   "a315f1af55e1949b": "Kommentarerna kunde inte läsas in.",
   "9d82ebf35bfb4043": "Inget har hänt här än.",
-  "be356ddd34405c53": "Move to",
+  "be356ddd34405c53": "Flytta till",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Inblandning",
   "5bcb1854d06fdb27": [["hidden"], " dolda"],
@@ -14047,7 +14047,7 @@
   "552cd1d8b82c5688": "Flikar för pull request",
   "7712400c460ef7f0": [
     { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": "into" },
+    { "t": "span", "i": 2, "c": "in i" },
     { "i": 3, "v": "v" }
   ],
   "0b8c80d71e19239f": [
@@ -14394,8 +14394,8 @@
     ", eller så kan det här kontot inte se den."
   ],
   "c1cd09e3403de64f": [
-    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
-    " status"
+    "Status för ",
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }]
   ],
   "6d2ebc126fb570a9": "Försök slå upp stacken igen",
   "9c81bb6cea0a08fa": [
@@ -14628,7 +14628,7 @@
   "c81c997e722aef52": ["Kunde inte ta tillbaka granskningsbegäran till ", ["logins"]],
   "52cc62b0f93983f8": "Värden nekade. Kontrollera att du har skrivåtkomst till det här repot och att de fortfarande har åtkomst till det.",
   "012ee99f555bf037": "Begär en granskning",
-  "685112073baac987": "Reviewer",
+  "685112073baac987": "Granskare",
   "eeb5b2248e1ba3db": "Att be någon granska kräver skrivåtkomst till det här repot",
   "da4bc0f2539f6270": "Sök personer med åtkomst",
   "baef74dfde58150f": "Ingen annan har åtkomst till det här repot.",
@@ -15466,10 +15466,10 @@
   "536afa69113b3cdc": "PR:er som väntar på min granskning",
   "3c0e3770fb13d6a9": "Stackdata kan vara inaktuella. Vi kunde inte uppdatera dem.",
   "3b020e1cfbe7b7de": "Uppdaterar stacken… Visar sparade data.",
-  "6ca41dba383239f7": "Conflicts with the base branch",
-  "31267e9436f284dd": "Checks failed",
-  "7d5c0c87114f1d34": "Waiting on checks",
-  "cd5ecc149906cb2e": "Ready to merge",
+  "6ca41dba383239f7": "Konflikter med basgrenen",
+  "31267e9436f284dd": "Kontroller misslyckades",
+  "7d5c0c87114f1d34": "Väntar på kontroller",
+  "cd5ecc149906cb2e": "Redo att slås ihop",
   "708c65c108a697e9": "Merge begärd",
   "f41625bd9dbab266": "Markerad som redo för granskning",
   "86f4e5be2bc437db": "Konverterad till utkast",
@@ -22563,7 +22563,7 @@
   "4de86ef104523c56": [["duration"], " hittills"],
   "21e5f768537773a1": "Vad körningen rörde",
   "16001dc86b606203": "Vad som hände",
-  "2bbcbd7567c92926": "Run status",
+  "2bbcbd7567c92926": "Körningsstatus",
   "7ac83c5d3de4625e": [["names"], " och ", ["count"], " till"],
   "2b2b26d531b9208f": [["count"], " parallellt"],
   "fcec2af28d2309e2": [["count"], " körs"],

@@ -12872,12 +12872,12 @@
   "0b1272e86761a7d9": "_Nenhuma descrição fornecida._",
   "7a35b2050efbd057": ["Atividade (", ["count"], ")"],
   "7bab2b82defa0500": "Você não pode comentar aqui.",
-  "c612fcb926be0290": "Issue status",
+  "c612fcb926be0290": "Status da issue",
   "516def6f5a881e00": "Fecha esta issue",
   "54420465784bb1bd": "Carregar comentários mais antigos",
   "a315f1af55e1949b": "Não foi possível carregar os comentários.",
   "9d82ebf35bfb4043": "Nada aconteceu aqui ainda.",
-  "be356ddd34405c53": "Move to",
+  "be356ddd34405c53": "Mover para",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Envolvimento",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
@@ -14147,7 +14147,7 @@
   "552cd1d8b82c5688": "Abas do pull request",
   "7712400c460ef7f0": [
     { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": "into" },
+    { "t": "span", "i": 2, "c": "em" },
     { "i": 3, "v": "v" }
   ],
   "0b8c80d71e19239f": [
@@ -14501,8 +14501,8 @@
     ", ou esta conta não tem acesso a ela."
   ],
   "c1cd09e3403de64f": [
-    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
-    " status"
+    "Status da ",
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }]
   ],
   "6d2ebc126fb570a9": "Tentar consultar a pilha novamente",
   "9c81bb6cea0a08fa": [
@@ -14734,7 +14734,7 @@
   "c81c997e722aef52": ["Não foi possível retirar o pedido de revisão a ", ["logins"]],
   "52cc62b0f93983f8": "O host recusou. Verifique se você tem acesso de gravação neste repositório e se essas pessoas ainda têm acesso a ele.",
   "012ee99f555bf037": "Solicitar uma revisão",
-  "685112073baac987": "Reviewer",
+  "685112073baac987": "Revisor",
   "eeb5b2248e1ba3db": "Pedir revisão a alguém exige acesso de gravação neste repositório",
   "da4bc0f2539f6270": "Pesquisar pessoas com acesso",
   "baef74dfde58150f": "Ninguém mais tem acesso a este repositório.",
@@ -15571,10 +15571,10 @@
   "536afa69113b3cdc": "PRs que pedem minha revisão",
   "3c0e3770fb13d6a9": "Os dados da pilha podem estar desatualizados. Não foi possível atualizá-los.",
   "3b020e1cfbe7b7de": "Atualizando a pilha… Mostrando os dados salvos.",
-  "6ca41dba383239f7": "Conflicts with the base branch",
-  "31267e9436f284dd": "Checks failed",
-  "7d5c0c87114f1d34": "Waiting on checks",
-  "cd5ecc149906cb2e": "Ready to merge",
+  "6ca41dba383239f7": "Conflitos com o branch base",
+  "31267e9436f284dd": "Verificações falharam",
+  "7d5c0c87114f1d34": "Aguardando verificações",
+  "cd5ecc149906cb2e": "Pronto para mesclar",
   "708c65c108a697e9": "Merge solicitado",
   "f41625bd9dbab266": "Marcado como pronto para revisão",
   "86f4e5be2bc437db": "Convertido em rascunho",
@@ -22734,7 +22734,7 @@
   "4de86ef104523c56": [["duration"], " até agora"],
   "21e5f768537773a1": "O que a execução tocou",
   "16001dc86b606203": "O que aconteceu",
-  "2bbcbd7567c92926": "Run status",
+  "2bbcbd7567c92926": "Status da execução",
   "7ac83c5d3de4625e": [["names"], " e mais ", ["count"]],
   "2b2b26d531b9208f": [["count"], " em paralelo"],
   "fcec2af28d2309e2": [["count"], " em execução"],

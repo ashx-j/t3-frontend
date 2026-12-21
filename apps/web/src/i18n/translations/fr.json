@@ -12910,12 +12910,12 @@
   "0b1272e86761a7d9": "_Aucune description fournie._",
   "7a35b2050efbd057": ["Activité (", ["count"], ")"],
   "7bab2b82defa0500": "Vous ne pouvez pas commenter ici.",
-  "c612fcb926be0290": "Issue status",
+  "c612fcb926be0290": "Statut de l’issue",
   "516def6f5a881e00": "Ferme ce ticket",
   "54420465784bb1bd": "Charger les commentaires plus anciens",
   "a315f1af55e1949b": "Impossible de charger les commentaires.",
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
-  "be356ddd34405c53": "Move to",
+  "be356ddd34405c53": "Déplacer vers",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
@@ -14186,7 +14186,7 @@
   "552cd1d8b82c5688": "Onglets de la pull request",
   "7712400c460ef7f0": [
     { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": "into" },
+    { "t": "span", "i": 2, "c": "dans" },
     { "i": 3, "v": "v" }
   ],
   "0b8c80d71e19239f": [
@@ -14533,8 +14533,8 @@
     ", ou ce compte ne peut pas la voir."
   ],
   "c1cd09e3403de64f": [
-    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
-    " status"
+    "Statut de la ",
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }]
   ],
   "6d2ebc126fb570a9": "Relancer la recherche de la pile",
   "9c81bb6cea0a08fa": [
@@ -14766,7 +14766,7 @@
   "c81c997e722aef52": ["Impossible de retirer la demande de revue adressée à ", ["logins"]],
   "52cc62b0f93983f8": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture sur ce dépôt et que ces personnes y ont toujours accès.",
   "012ee99f555bf037": "Demander une revue",
-  "685112073baac987": "Reviewer",
+  "685112073baac987": "Relecteur",
   "eeb5b2248e1ba3db": "Demander une revue nécessite l’accès en écriture sur ce dépôt",
   "da4bc0f2539f6270": "Rechercher parmi les personnes ayant accès",
   "baef74dfde58150f": "Personne d’autre n’a accès à ce dépôt.",
@@ -15608,10 +15608,10 @@
   "536afa69113b3cdc": "PR qui demandent ma revue",
   "3c0e3770fb13d6a9": "Les données de la pile sont peut-être obsolètes. Nous n’avons pas pu les actualiser.",
   "3b020e1cfbe7b7de": "Actualisation de la pile… Affichage des données enregistrées.",
-  "6ca41dba383239f7": "Conflicts with the base branch",
-  "31267e9436f284dd": "Checks failed",
-  "7d5c0c87114f1d34": "Waiting on checks",
-  "cd5ecc149906cb2e": "Ready to merge",
+  "6ca41dba383239f7": "Conflits avec la branche de base",
+  "31267e9436f284dd": "Vérifications échouées",
+  "7d5c0c87114f1d34": "En attente des vérifications",
+  "cd5ecc149906cb2e": "Prêt à fusionner",
   "708c65c108a697e9": "Fusion demandée",
   "f41625bd9dbab266": "Marquée comme prête pour la revue",
   "86f4e5be2bc437db": "Convertie en brouillon",
@@ -22829,7 +22829,7 @@
   "4de86ef104523c56": [["duration"], " jusqu’ici"],
   "21e5f768537773a1": "Ce que l’exécution a touché",
   "16001dc86b606203": "Ce qui s’est passé",
-  "2bbcbd7567c92926": "Run status",
+  "2bbcbd7567c92926": "Statut de l’exécution",
   "7ac83c5d3de4625e": [["names"], " et ", ["count"], " de plus"],
   "2b2b26d531b9208f": [["count"], " en parallèle"],
   "fcec2af28d2309e2": [["count"], " en cours"],

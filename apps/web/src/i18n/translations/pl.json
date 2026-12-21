@@ -13939,12 +13939,12 @@
   "0b1272e86761a7d9": "_Brak opisu._",
   "7a35b2050efbd057": ["Aktywność (", ["count"], ")"],
   "7bab2b82defa0500": "Nie możesz tutaj komentować.",
-  "c612fcb926be0290": "Issue status",
+  "c612fcb926be0290": "Status zgłoszenia",
   "516def6f5a881e00": "Zamyka to zgłoszenie",
   "54420465784bb1bd": "Wczytaj starsze komentarze",
   "a315f1af55e1949b": "Nie udało się wczytać komentarzy.",
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
-  "be356ddd34405c53": "Move to",
+  "be356ddd34405c53": "Przenieś do",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
@@ -15317,7 +15317,7 @@
   "552cd1d8b82c5688": "Karty pull requestów",
   "7712400c460ef7f0": [
     { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": "into" },
+    { "t": "span", "i": 2, "c": "do" },
     { "i": 3, "v": "v" }
   ],
   "0b8c80d71e19239f": [
@@ -15672,8 +15672,8 @@
     ", albo to konto go nie widzi."
   ],
   "c1cd09e3403de64f": [
-    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }],
-    " status"
+    "Status ",
+    ["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }]
   ],
   "6d2ebc126fb570a9": "Ponów wyszukiwanie stacka",
   "9c81bb6cea0a08fa": [
@@ -15914,7 +15914,7 @@
   "c81c997e722aef52": ["Nie udało się wycofać prośby o przegląd do ", ["logins"]],
   "52cc62b0f93983f8": "Host odmówił. Sprawdź, czy masz dostęp do zapisu w tym repozytorium i czy te osoby wciąż mają do niego dostęp.",
   "012ee99f555bf037": "Zażądaj przeglądu",
-  "685112073baac987": "Reviewer",
+  "685112073baac987": "Recenzent",
   "eeb5b2248e1ba3db": "Poproszenie kogoś o przegląd wymaga dostępu do zapisu w tym repozytorium",
   "da4bc0f2539f6270": "Szukaj osób z dostępem",
   "baef74dfde58150f": "Nikt inny nie ma dostępu do tego repozytorium.",
@@ -15922,7 +15922,7 @@
   "5b111d965d62ac52": "Nie udało się odczytać osób z dostępem.",
   "6f3a7b3922cc79e5": "Już poproszono",
   "157fff4c984665e4": "Kontrole nie przechodzą",
-  "6d7ada707cae4c31": "Conflicts",
+  "6d7ada707cae4c31": "Konflikty",
   "1f17e910bd35a7f8": "Zażądano zmian",
   "3625557b4fc8ba68": "Dopasowano w opisie",
   "ad822604a0059e71": "dopasowano w opisie",
@@ -16902,10 +16902,10 @@
   "536afa69113b3cdc": "Pull requesty oczekujące na mój przegląd",
   "3c0e3770fb13d6a9": "Dane stacku mogą być nieaktualne. Nie udało się ich odświeżyć.",
   "3b020e1cfbe7b7de": "Odświeżanie stacku… Wyświetlam zapisane dane.",
-  "6ca41dba383239f7": "Conflicts with the base branch",
-  "31267e9436f284dd": "Checks failed",
-  "7d5c0c87114f1d34": "Waiting on checks",
-  "cd5ecc149906cb2e": "Ready to merge",
+  "6ca41dba383239f7": "Konflikty z gałęzią bazową",
+  "31267e9436f284dd": "Kontrole nie powiodły się",
+  "7d5c0c87114f1d34": "Oczekiwanie na kontrole",
+  "cd5ecc149906cb2e": "Gotowe do scalenia",
   "708c65c108a697e9": "Zażądano scalenia",
   "f41625bd9dbab266": "Oznaczono jako gotowy do przeglądu",
   "86f4e5be2bc437db": "Przekształcono w wersję roboczą",
@@ -24408,7 +24408,7 @@
   "4de86ef104523c56": [["duration"], " do tej pory"],
   "21e5f768537773a1": "Czego dotknęło uruchomienie",
   "16001dc86b606203": "Co się stało",
-  "2bbcbd7567c92926": "Run status",
+  "2bbcbd7567c92926": "Status przebiegu",
   "7ac83c5d3de4625e": [["names"], " i jeszcze ", ["count"]],
   "2b2b26d531b9208f": [["count"], " równolegle"],
   "fcec2af28d2309e2": [["count"], " działa"],
