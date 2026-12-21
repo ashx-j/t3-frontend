@@ -39,6 +39,7 @@ import {
 import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
+import { startChatBackgroundVariables } from "./chatBackground/chatBackgroundSettings";
 import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
@@ -305,6 +306,7 @@ export function startAppServices(): AppRouter {
   });
   startEnvironmentThemeRepaint();
   startThemeBackground();
+  startChatBackgroundVariables();
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();

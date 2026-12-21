@@ -8410,7 +8410,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitud de cambios", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitud de cambios",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8419,7 +8423,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitudes de cambios", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitudes de cambios",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13636,7 +13644,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quiere fusionar en ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quiere fusionar en ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "No se pudo guardar el acceso de los mantenedores",
   "0132728080519974": [
     "No se pudo copiar el enlace de la ",
@@ -15300,7 +15318,14 @@
   "90084d8fffa782d8": "Vinculada por ti",
   "d7ed527e069220cf": "Creada desde este hilo",
   "8f6d43742110dd63": "Vinculada por el agente",
-  "a3d03da7c8b9912e": ["vinculada", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculada",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrada en la pila",
   "edd5611a96a67013": "Descartada",
   "3d6039f3e56f6448": "Esperando el estado del host",
@@ -15333,10 +15358,24 @@
   "5f029a6440de2840": "Elementos vinculados no disponibles",
   "f4c3f09d10b451b3": "El entorno del hilo no está disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculada"], "other": [["count"], " vinculadas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculada"],
+        "other": [["count"], " vinculadas"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " abierta"], "other": [["count"], " abiertas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " abierta"],
+        "other": [["count"], " abiertas"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Siguiendo: el agente se activa cuando terminan las comprobaciones, alguien comenta o la rama tiene conflictos",
   "15a560968264b0ed": "Abrir",
@@ -15848,19 +15887,18 @@
   "52814dd6f7d0a15c": "Añadir hub",
   "27b770d3402abfa2": "Avanzado",
   "2f0c483a5aea8b35": "Ilustración",
-  "e1ade8e1d15f6e0d": "Ilustración de Nightly",
-  "e37677a15b1dc4dc": "Ilustración de Dev",
-  "83e9890e28774019": "Etiqueta de versión",
   "fa19d6dfe885a810": "Cómodo",
   "82489df317cb56f7": "Ancho",
   "238e97d628be7d44": "Completo",
   "3030dbd27556b44d": "Igual que el chat",
   "6e884c1f8bd20472": "Palabra",
   "355a2fee28a2a337": "Barras",
-  "9d870d19f23c6721": "Solo los temas integrados muestran ilustración, así que este tema muestra la etiqueta de versión.",
+  "ca145f2c37daf674": "Muestra una ilustración en la parte superior de la barra lateral.",
+  "3fdd25c1e46c079d": "«Mostrar detrás de la barra lateral» está activado, así que tu imagen de fondo ocupa toda la barra lateral.",
+  "8e3ac6404e244516": "Muestra el cielo del atardecer en la parte superior de la barra lateral.",
   "054c67007b708d88": "Solo los temas integrados muestran ilustración.",
-  "ad0aa38ee9fe8b32": "Elige cómo se identifican los entornos Dev y Nightly.",
-  "ae855c2abea26b43": "Muestra la ilustración de Dev o Nightly en la cabecera de la barra lateral.",
+  "8756effbad301540": "Tu imagen de fondo se ve a través de la parte superior de la barra lateral.",
+  "29d80ceebc21e834": "Elige una imagen de fondo en Fondos para mostrarla aquí.",
   "a995ac8a302b6845": "Colores y temas",
   "ae718f151c87307e": "Interfaz",
   "409e93ab18470e6c": "Ajusta el contraste de los colores y los bordes en toda la interfaz.",
@@ -15890,7 +15928,8 @@
   "d63c0bde4186681f": "Define la rapidez con la que se abren y cierran los paneles.",
   "a7bf434e6b31c8fd": "Duración de la animación de los paneles",
   "2d88cd7fbd517a40": "Restablecer las animaciones de paneles al valor predeterminado",
-  "8e7e8ecec78893de": "Restablecer la identificación del entorno al valor predeterminado",
+  "a962fc8795182de6": "Restablecer la esquina de la barra lateral al valor predeterminado",
+  "92b7b58d33d3940e": "Esquina de la barra lateral",
   "1c5bd1c48e01c189": "Identificación del entorno",
   "505798f02721ab9f": "Mantén los controles de rama y worktree debajo del cuadro de mensaje después de que empiece un hilo.",
   "ce581268956c79c1": "Restablecer el contexto del cuadro de mensaje al valor predeterminado",
@@ -16027,7 +16066,16 @@
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de estado de los proveedores",
   "bae66b38e31db722": "Actualiza la disponibilidad, las versiones y el estado de autenticación de los proveedores. Las actualizaciones del catálogo de modelos siguen a las comprobaciones de actualización de proveedores.",
   "4105164e21ea3baf": "Monitor de energía del host",
@@ -16036,6 +16084,41 @@
   "3943d8479dc44551": "Consulta el estado de energía del host cuando no hay ningún cliente activo en primer plano.",
   "d13f97c11d2f322b": "Restablecer todo",
   "cc310b2ec0179edf": "Configurar la actividad en segundo plano",
+  "32759c18c5b8d535": "Imagen del modo oscuro. Arrástrala o usa las flechas para moverla, o haz clic para elegir otra",
+  "0a296fe8552f4196": "Imagen del modo claro. Arrástrala o usa las flechas para moverla, o haz clic para elegir otra",
+  "b8fe0aa6afc66861": "Elegir la imagen para el modo oscuro",
+  "c8652f571fdb2dfb": "Elegir la imagen para el modo claro",
+  "dda54428404721db": "Elige una imagen o suéltala aquí",
+  "da55f6746c32a579": "Modo oscuro",
+  "11b3b4d078f3b735": "Modo claro",
+  "8f061c2a9c97d1f6": "Usa la imagen del modo claro",
+  "8d3e49f2a51c6347": "Usa la imagen del modo oscuro",
+  "fd377f3dda2e427c": "Sin imagen",
+  "44b35526644a4fe0": "Reemplazar",
+  "795f6b613f378165": "Quitar",
+  "773f9211b16e3088": "Elegir otra",
+  "08a14dfa5e2a3bf0": [["fileName"], " no es una imagen JPEG, PNG, WebP, AVIF o GIF."],
+  "dbfc439b79627f4a": [["fileName"], " pesa más de ", ["megabytes"], " MB."],
+  "7b4d76f68202273e": ["No se pudo leer ", ["fileName"], " como imagen."],
+  "41adc9bc5c1084d5": [
+    "No se pudo guardar ",
+    ["fileName"],
+    " en el almacenamiento de este navegador."
+  ],
+  "e4631c9b339bb0a9": "Imagen de fondo",
+  "0e31af9f13e6f2a9": "Ajustes",
+  "ed099f109b9697c4": "Cuánto cubre la imagen el color de fondo del tema. Súbelo si el texto cuesta leerse.",
+  "eaa9329bbe5d293a": "Restablecer el oscurecimiento al valor predeterminado",
+  "02286b619c8d9534": "Oscurecimiento",
+  "0962b28801440da9": "Suaviza una imagen recargada detrás de la conversación.",
+  "cebb67d211cf8f42": "Restablecer el desenfoque al valor predeterminado",
+  "2ab5f8b81a1fa373": "Desenfoque",
+  "670d9006282787cf": "Desenfoca solo la columna detrás de los mensajes y el editor. El resto de la imagen se mantiene nítido.",
+  "c483910dff56d4a1": "Restablecer el desenfoque central al valor predeterminado",
+  "d23ddace4b9928e1": "Desenfocar solo detrás de la conversación",
+  "5344d9ebfae26ed2": "Toda la barra lateral muestra la imagen a través de un cristal esmerilado. Esto anula el ajuste «Esquina de la barra lateral» de Apariencia.",
+  "3871ddfeca89ced9": "Restablecer el fondo de la barra lateral al valor predeterminado",
+  "f5b6c4e3b2ebc760": "Mostrar el fondo detrás de la barra lateral",
   "f9808ed6776e5b04": "Prefijo fijo",
   "902116e86a4329e5": "Prefijo semántico",
   "696d4f99ef8a6902": "Instrucciones personalizadas",
@@ -21187,6 +21270,7 @@
   "a1b1741582304d10": "Este proyecto no tiene checkout en este entorno.",
   "0ece23c84a555473": "El entorno de este checkout ya no está disponible.",
   "236a3358c0e50ed0": "General",
+  "a47b64c1e735196f": "Fondos",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs y pull requests",
   "6cc80e231e32f6d3": "Atajos de teclado",
@@ -21222,6 +21306,13 @@
   "6d8e3d01a4c7a48f": "hilo nuevo modo de ejecución predeterminado supervisado aprobaciones aceptar ediciones automáticamente acceso total",
   "07b88f0e514ec75b": "Esquema de colores",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
+  "95c7e4feb2e6e9c0": "fondo de pantalla foto imagen chat fondo oscuro claro personalizado wallpaper",
+  "8fb4f4f9e4c6ee65": "fondo fondo de pantalla oscurecer tinte opacidad legible contraste",
+  "cbb94babcad8b5d4": "fondo fondo de pantalla desenfoque suavizar blur",
+  "27ef338f1d27da19": "Desenfoque central",
+  "7e0e26d2a0ab630b": "fondo fondo de pantalla desenfoque mensajes columna conversación nítido bordes",
+  "a480e9eecad58f9d": "Mostrar detrás de la barra lateral",
+  "ec95110c18ecf53f": "fondo fondo de pantalla barra lateral esmerilado translúcido",
   "8892e553d5365d77": "Temas",
   "3dd10a16cd11acfb": "apariencia colores paleta personalizada importar",
   "72710f5a2462e0da": "colores bordes interfaz",
@@ -21233,7 +21324,7 @@
   "b5c67211f1634ede": "personalizar diseño barra lateral hilo fila tarjeta línea rama worktree entorno máquina proyecto pull request incidencias terminales agentes ocultar mover",
   "a9c3ac6e1ee4a822": "esfuerzo de razonamiento pensamiento barras gráfico palabra etiqueta nivel cuadro mensaje compositor",
   "d588ba32a73e7116": "latex tex katex ecuaciones fórmulas markdown",
-  "083607c9731cf2e5": "dev nightly latest canal ilustración píldora etiqueta ocultar ninguno",
+  "efef366cf83e8c90": "identificación del entorno cielo atardecer ilustración fondo imagen transparente ninguno",
   "d63f5cf5fed19b5b": "tipografía familia tamaño sistema sans",
   "12133f2f0cd67b83": "tipografía familia tamaño cuadro mensaje compositor entrada",
   "f6fb2301f2796641": "tipografía familia tamaño monoespaciada bloques de código diffs vistas previas de archivos",
@@ -21480,8 +21571,6 @@
   "a294d1740aa48375": "Pulsa el atajo…",
   "9648647691fbd9e4": "Cambiar atajo",
   "5d79960ab601b701": "Elegir atajo",
-  "2fbd421139ce3c29": "Atrás",
-  "c4828c33d09ed09c": "Adelante",
   "18600b36873c0a35": "Inicio de T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
@@ -23751,8 +23840,21 @@
   "a0a40e4f3b7652dd": ["Entradas del ", ["label"]],
   "6bfbb7478e35f0f6": "diccionario",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" a través de ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " a través de ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "c626556267b04869": "No se envió el dictado. Guarda de forma segura o elimina las claves del borrador original y vuelve a enviarlo.",
@@ -23776,11 +23878,21 @@
     " en la configuración de Control de versiones."
   ],
   "a21254b9f28477f8": ["Cuenta de ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Predeterminada (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Predeterminada (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Predeterminada",
   "9074ac3bf0bf490a": [
     "Este inicio de sesión ya no está activo, así que ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " usa la cuenta predeterminada."
   ],
   "4e1b110c75783939": "Quitar anulación",

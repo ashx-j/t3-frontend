@@ -8271,7 +8271,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8280,7 +8284,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13425,7 +13433,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15112,7 +15130,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15144,10 +15169,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15656,19 +15695,18 @@
   "52814dd6f7d0a15c": "Add hub",
   "27b770d3402abfa2": "Advanced",
   "2f0c483a5aea8b35": "Artwork",
-  "e1ade8e1d15f6e0d": "Nightly artwork",
-  "e37677a15b1dc4dc": "Dev artwork",
-  "83e9890e28774019": "Version pill",
   "fa19d6dfe885a810": "Comfortable",
   "82489df317cb56f7": "Wide",
   "238e97d628be7d44": "Full",
   "3030dbd27556b44d": "Match chat",
   "6e884c1f8bd20472": "Word",
   "355a2fee28a2a337": "Bars",
-  "9d870d19f23c6721": "Only built-in themes show artwork, so this theme shows the version pill.",
+  "ca145f2c37daf674": "Show art at the top of the sidebar.",
+  "3fdd25c1e46c079d": "Show behind the sidebar is on, so your background image fills the whole sidebar.",
+  "8e3ac6404e244516": "Show the sunset sky at the top of the sidebar.",
   "054c67007b708d88": "Only built-in themes show artwork.",
-  "ad0aa38ee9fe8b32": "Choose how Dev and Nightly environments are identified.",
-  "ae855c2abea26b43": "Show Dev or Nightly artwork in the sidebar header.",
+  "8756effbad301540": "Your background image shows through the top of the sidebar.",
+  "29d80ceebc21e834": "Set a background image in Backgrounds to show it here.",
   "a995ac8a302b6845": "Colors & themes",
   "ae718f151c87307e": "Interface",
   "409e93ab18470e6c": "Adjust the contrast of colors and borders across the interface.",
@@ -15698,7 +15736,8 @@
   "d63c0bde4186681f": "Set how fast panels open and close.",
   "a7bf434e6b31c8fd": "Panel animation duration",
   "2d88cd7fbd517a40": "Reset panel animations to default",
-  "8e7e8ecec78893de": "Reset environment identification to default",
+  "a962fc8795182de6": "Reset sidebar corner to default",
+  "92b7b58d33d3940e": "Sidebar corner",
   "1c5bd1c48e01c189": "Environment identification",
   "505798f02721ab9f": "Keep branch and worktree controls below the composer after a thread starts.",
   "ce581268956c79c1": "Reset composer context to default",
@@ -15836,7 +15875,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -15845,6 +15893,37 @@
   "3943d8479dc44551": "Poll host power state when no foreground client is active.",
   "d13f97c11d2f322b": "Reset all",
   "cc310b2ec0179edf": "Configure background activity",
+  "32759c18c5b8d535": "Dark mode image. Drag or use the arrow keys to move it, or click to choose another",
+  "0a296fe8552f4196": "Light mode image. Drag or use the arrow keys to move it, or click to choose another",
+  "b8fe0aa6afc66861": "Choose the image for dark mode",
+  "c8652f571fdb2dfb": "Choose the image for light mode",
+  "dda54428404721db": "Choose an image or drop one here",
+  "da55f6746c32a579": "Dark mode",
+  "11b3b4d078f3b735": "Light mode",
+  "8f061c2a9c97d1f6": "Uses the light mode image",
+  "8d3e49f2a51c6347": "Uses the dark mode image",
+  "fd377f3dda2e427c": "No image",
+  "44b35526644a4fe0": "Replace",
+  "795f6b613f378165": "Remove",
+  "773f9211b16e3088": "Choose another",
+  "08a14dfa5e2a3bf0": [["fileName"], " is not a JPEG, PNG, WebP, AVIF or GIF image."],
+  "dbfc439b79627f4a": [["fileName"], " is larger than ", ["megabytes"], " MB."],
+  "7b4d76f68202273e": [["fileName"], " could not be read as an image."],
+  "41adc9bc5c1084d5": [["fileName"], " could not be saved in this browser's storage."],
+  "e4631c9b339bb0a9": "Background image",
+  "0e31af9f13e6f2a9": "Adjustments",
+  "ed099f109b9697c4": "How much of the theme's background color covers the image. Raise it when text is hard to read.",
+  "eaa9329bbe5d293a": "Reset dimming to default",
+  "02286b619c8d9534": "Dimming",
+  "0962b28801440da9": "Soften a busy image behind the conversation.",
+  "cebb67d211cf8f42": "Reset blur to default",
+  "2ab5f8b81a1fa373": "Blur",
+  "670d9006282787cf": "Blur only the column behind messages and the composer. The rest of the image stays sharp.",
+  "c483910dff56d4a1": "Reset center blur to default",
+  "d23ddace4b9928e1": "Blur only behind the conversation",
+  "5344d9ebfae26ed2": "The whole sidebar shows the image through frosted glass. This overrides the Sidebar corner setting in Appearance.",
+  "3871ddfeca89ced9": "Reset the sidebar background to default",
+  "f5b6c4e3b2ebc760": "Show the background behind the sidebar",
   "f9808ed6776e5b04": "Static prefix",
   "902116e86a4329e5": "Semantic prefix",
   "696d4f99ef8a6902": "Custom instructions",
@@ -20938,6 +21017,7 @@
   "a1b1741582304d10": "This project has no checkout on this environment.",
   "0ece23c84a555473": "This checkout's environment is no longer available.",
   "236a3358c0e50ed0": "General",
+  "a47b64c1e735196f": "Backgrounds",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & pull requests",
   "6cc80e231e32f6d3": "Keybindings",
@@ -20973,6 +21053,13 @@
   "6d8e3d01a4c7a48f": "new thread default runtime mode supervised approvals auto accept edits full access",
   "07b88f0e514ec75b": "Color scheme",
   "814fc53dfb629524": "appearance light dark system mode",
+  "95c7e4feb2e6e9c0": "wallpaper photo picture chat background dark light custom",
+  "8fb4f4f9e4c6ee65": "background wallpaper dim tint opacity readable contrast",
+  "cbb94babcad8b5d4": "background wallpaper blur soften",
+  "27ef338f1d27da19": "Center blur",
+  "7e0e26d2a0ab630b": "background wallpaper blur messages column conversation sharp edges",
+  "a480e9eecad58f9d": "Show behind the sidebar",
+  "ec95110c18ecf53f": "background wallpaper sidebar frosted translucent",
   "8892e553d5365d77": "Themes",
   "3dd10a16cd11acfb": "appearance colors palette custom import",
   "72710f5a2462e0da": "colors borders interface",
@@ -20984,7 +21071,7 @@
   "b5c67211f1634ede": "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
   "a9c3ac6e1ee4a822": "reasoning effort thinking bars graph word label level composer",
   "d588ba32a73e7116": "latex tex katex equations formulas markdown",
-  "083607c9731cf2e5": "dev nightly latest channel artwork pill label hide none",
+  "efef366cf83e8c90": "environment identification sky sunset artwork background image transparent see-through none",
   "d63f5cf5fed19b5b": "typography family size system sans",
   "12133f2f0cd67b83": "typography family size composer input",
   "f6fb2301f2796641": "typography family size monospace code blocks diffs file previews",
@@ -21217,8 +21304,6 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
-  "2fbd421139ce3c29": "Go back",
-  "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
   "aba2fe3ecdb4e1ed": [
     [
@@ -23443,8 +23528,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "c626556267b04869": "Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.",
@@ -23468,11 +23568,21 @@
     " owner in Source control settings."
   ],
   "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Default (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Default",
   "9074ac3bf0bf490a": [
     "This login is no longer signed in, so ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " uses the default account."
   ],
   "4e1b110c75783939": "Clear override",

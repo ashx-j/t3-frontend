@@ -2,6 +2,7 @@ import { pipe } from "effect/Function";
 import type { DesktopBridge } from "@t3tools/contracts";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
+import { SUNSET_THEME_ID } from "@t3tools/shared/themePalettes";
 import { useSyncExternalStore } from "react";
 import {
   applyThemePalette,
@@ -41,7 +42,7 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "system",
+  theme: SUNSET_THEME_ID,
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -142,8 +143,11 @@ function getSystemDark() {
   );
 }
 
+// The default theme follows the system appearance until the user picks one.
+const followsSystemByDefault = (theme: Theme) => theme === "system" || theme === SUNSET_THEME_ID;
+
 function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boolean {
-  if (typeof window === "undefined") return theme === "system";
+  if (typeof window === "undefined") return followsSystemByDefault(theme);
 
   try {
     const raw = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
@@ -153,7 +157,7 @@ function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boole
     onReadFailure?.();
   }
 
-  return theme === "system";
+  return followsSystemByDefault(theme);
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {

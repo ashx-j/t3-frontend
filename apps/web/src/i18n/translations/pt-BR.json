@@ -8442,7 +8442,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8451,7 +8455,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13674,7 +13682,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15340,7 +15358,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15373,10 +15398,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -15888,19 +15927,18 @@
   "52814dd6f7d0a15c": "Adicionar hub",
   "27b770d3402abfa2": "Avançado",
   "2f0c483a5aea8b35": "Arte",
-  "e1ade8e1d15f6e0d": "Arte do Nightly",
-  "e37677a15b1dc4dc": "Arte do Dev",
-  "83e9890e28774019": "Pílula de versão",
   "fa19d6dfe885a810": "Confortável",
   "82489df317cb56f7": "Larga",
   "238e97d628be7d44": "Total",
   "3030dbd27556b44d": "Igual ao chat",
   "6e884c1f8bd20472": "Palavra",
   "355a2fee28a2a337": "Barras",
-  "9d870d19f23c6721": "Só os temas integrados mostram arte, então este tema mostra a pílula de versão.",
+  "ca145f2c37daf674": "Mostra uma arte no topo da barra lateral.",
+  "3fdd25c1e46c079d": "“Mostrar atrás da barra lateral” está ativado, então sua imagem de fundo preenche toda a barra lateral.",
+  "8e3ac6404e244516": "Mostra o céu do pôr do sol no topo da barra lateral.",
   "054c67007b708d88": "Só os temas integrados mostram arte.",
-  "ad0aa38ee9fe8b32": "Escolha como os ambientes Dev e Nightly são identificados.",
-  "ae855c2abea26b43": "Mostra a arte do Dev ou do Nightly no cabeçalho da barra lateral.",
+  "8756effbad301540": "Sua imagem de fundo aparece através do topo da barra lateral.",
+  "29d80ceebc21e834": "Defina uma imagem de fundo em Fundos para mostrá-la aqui.",
   "a995ac8a302b6845": "Cores e temas",
   "ae718f151c87307e": "Interface",
   "409e93ab18470e6c": "Ajusta o contraste das cores e bordas em toda a interface.",
@@ -15930,7 +15968,8 @@
   "d63c0bde4186681f": "Define a velocidade de abertura e fechamento dos painéis.",
   "a7bf434e6b31c8fd": "Duração da animação dos painéis",
   "2d88cd7fbd517a40": "Redefinir as animações do painel para o padrão",
-  "8e7e8ecec78893de": "Redefinir a identificação do ambiente para o padrão",
+  "a962fc8795182de6": "Redefinir o canto da barra lateral para o padrão",
+  "92b7b58d33d3940e": "Canto da barra lateral",
   "1c5bd1c48e01c189": "Identificação do ambiente",
   "505798f02721ab9f": "Mantém os controles de branch e worktree abaixo do editor de mensagens depois que a thread começa.",
   "ce581268956c79c1": "Redefinir o contexto do editor de mensagens para o padrão",
@@ -16067,7 +16106,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -16076,6 +16124,41 @@
   "3943d8479dc44551": "Consulta o estado de energia do host quando nenhum cliente em primeiro plano está ativo.",
   "d13f97c11d2f322b": "Redefinir tudo",
   "cc310b2ec0179edf": "Configurar a atividade em segundo plano",
+  "32759c18c5b8d535": "Imagem do modo escuro. Arraste ou use as setas para movê-la, ou clique para escolher outra",
+  "0a296fe8552f4196": "Imagem do modo claro. Arraste ou use as setas para movê-la, ou clique para escolher outra",
+  "b8fe0aa6afc66861": "Escolher a imagem do modo escuro",
+  "c8652f571fdb2dfb": "Escolher a imagem do modo claro",
+  "dda54428404721db": "Escolha uma imagem ou solte-a aqui",
+  "da55f6746c32a579": "Modo escuro",
+  "11b3b4d078f3b735": "Modo claro",
+  "8f061c2a9c97d1f6": "Usa a imagem do modo claro",
+  "8d3e49f2a51c6347": "Usa a imagem do modo escuro",
+  "fd377f3dda2e427c": "Sem imagem",
+  "44b35526644a4fe0": "Substituir",
+  "795f6b613f378165": "Remover",
+  "773f9211b16e3088": "Escolher outra",
+  "08a14dfa5e2a3bf0": [["fileName"], " não é uma imagem JPEG, PNG, WebP, AVIF ou GIF."],
+  "dbfc439b79627f4a": [["fileName"], " tem mais de ", ["megabytes"], " MB."],
+  "7b4d76f68202273e": ["Não foi possível ler ", ["fileName"], " como imagem."],
+  "41adc9bc5c1084d5": [
+    "Não foi possível salvar ",
+    ["fileName"],
+    " no armazenamento deste navegador."
+  ],
+  "e4631c9b339bb0a9": "Imagem de fundo",
+  "0e31af9f13e6f2a9": "Ajustes",
+  "ed099f109b9697c4": "Quanto a cor de fundo do tema cobre a imagem. Aumente quando o texto estiver difícil de ler.",
+  "eaa9329bbe5d293a": "Redefinir o escurecimento para o padrão",
+  "02286b619c8d9534": "Escurecimento",
+  "0962b28801440da9": "Suaviza uma imagem carregada atrás da conversa.",
+  "cebb67d211cf8f42": "Redefinir o desfoque para o padrão",
+  "2ab5f8b81a1fa373": "Desfoque",
+  "670d9006282787cf": "Desfoca só a coluna atrás das mensagens e do editor. O resto da imagem continua nítido.",
+  "c483910dff56d4a1": "Redefinir o desfoque central para o padrão",
+  "d23ddace4b9928e1": "Desfocar só atrás da conversa",
+  "5344d9ebfae26ed2": "Toda a barra lateral mostra a imagem através de um vidro fosco. Isso substitui a configuração “Canto da barra lateral” em Aparência.",
+  "3871ddfeca89ced9": "Redefinir o fundo da barra lateral para o padrão",
+  "f5b6c4e3b2ebc760": "Mostrar o fundo atrás da barra lateral",
   "f9808ed6776e5b04": "Prefixo fixo",
   "902116e86a4329e5": "Prefixo semântico",
   "696d4f99ef8a6902": "Instruções personalizadas",
@@ -21226,6 +21309,7 @@
   "a1b1741582304d10": "Este projeto não tem checkout neste ambiente.",
   "0ece23c84a555473": "O ambiente deste checkout não está mais disponível.",
   "236a3358c0e50ed0": "Geral",
+  "a47b64c1e735196f": "Fundos",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs e pull requests",
   "6cc80e231e32f6d3": "Atalhos de teclado",
@@ -21261,6 +21345,13 @@
   "6d8e3d01a4c7a48f": "nova thread modo de execução padrão supervisionado aprovações aceitar edições automaticamente acesso total",
   "07b88f0e514ec75b": "Esquema de cores",
   "814fc53dfb629524": "aparência clara escura sistema modo",
+  "95c7e4feb2e6e9c0": "papel de parede foto imagem chat fundo escuro claro personalizado wallpaper",
+  "8fb4f4f9e4c6ee65": "fundo papel de parede escurecer tom opacidade legível contraste",
+  "cbb94babcad8b5d4": "fundo papel de parede desfoque suavizar blur",
+  "27ef338f1d27da19": "Desfoque central",
+  "7e0e26d2a0ab630b": "fundo papel de parede desfoque mensagens coluna conversa nítido bordas",
+  "a480e9eecad58f9d": "Mostrar atrás da barra lateral",
+  "ec95110c18ecf53f": "fundo papel de parede barra lateral fosco translúcido",
   "8892e553d5365d77": "Temas",
   "3dd10a16cd11acfb": "aparência cores paleta personalizada importar",
   "72710f5a2462e0da": "cores bordas interface",
@@ -21272,7 +21363,7 @@
   "b5c67211f1634ede": "personalizar layout barra lateral thread linha cartão branch worktree ambiente máquina projeto pull request issues terminais agentes ocultar mover",
   "a9c3ac6e1ee4a822": "esforço de raciocínio pensamento barras gráfico palavra rótulo nível editor de mensagens",
   "d588ba32a73e7116": "latex tex katex equações fórmulas markdown",
-  "083607c9731cf2e5": "dev nightly latest canal arte pílula rótulo ocultar nenhum",
+  "efef366cf83e8c90": "identificação do ambiente céu pôr do sol arte fundo imagem transparente nenhum",
   "d63f5cf5fed19b5b": "tipografia família tamanho sistema sans",
   "12133f2f0cd67b83": "tipografia família tamanho editor de mensagens entrada",
   "f6fb2301f2796641": "tipografia família tamanho monoespaçada blocos de código diffs pré-visualizações de arquivos",
@@ -21509,8 +21600,6 @@
   "a294d1740aa48375": "Pressione o atalho…",
   "9648647691fbd9e4": "Alterar atalho",
   "5d79960ab601b701": "Escolher atalho",
-  "2fbd421139ce3c29": "Voltar",
-  "c4828c33d09ed09c": "Avançar",
   "18600b36873c0a35": "Início do T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
@@ -23760,8 +23849,21 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "c626556267b04869": "O ditado não foi enviado. Proteja ou remova as chaves do rascunho original e envie novamente.",
@@ -23785,11 +23887,21 @@
     " nas configurações de Controle de versão."
   ],
   "a21254b9f28477f8": ["Conta do ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Padrão (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Padrão (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Padrão",
   "9074ac3bf0bf490a": [
     "Este login não está mais conectado, então ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " usa a conta padrão."
   ],
   "4e1b110c75783939": "Remover substituição",

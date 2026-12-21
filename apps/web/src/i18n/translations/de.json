@@ -13785,7 +13785,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15371,7 +15381,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15400,10 +15417,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -15918,19 +15949,18 @@
   "52814dd6f7d0a15c": "Hub hinzufügen",
   "27b770d3402abfa2": "Erweitert",
   "2f0c483a5aea8b35": "Artwork",
-  "e1ade8e1d15f6e0d": "Nightly-Artwork",
-  "e37677a15b1dc4dc": "Dev-Artwork",
-  "83e9890e28774019": "Versions-Badge",
   "fa19d6dfe885a810": "Komfortabel",
   "82489df317cb56f7": "Breit",
   "238e97d628be7d44": "Voll",
   "3030dbd27556b44d": "Wie Chat",
   "6e884c1f8bd20472": "Wort",
   "355a2fee28a2a337": "Balken",
-  "9d870d19f23c6721": "Nur integrierte Designs zeigen Artwork, daher zeigt dieses Design das Versions-Badge.",
+  "ca145f2c37daf674": "Zeigt Artwork oben in der Seitenleiste.",
+  "3fdd25c1e46c079d": "„Hinter der Seitenleiste anzeigen“ ist aktiv, daher füllt dein Hintergrundbild die ganze Seitenleiste.",
+  "8e3ac6404e244516": "Zeigt den Sonnenuntergangshimmel oben in der Seitenleiste.",
   "054c67007b708d88": "Nur integrierte Designs zeigen Artwork.",
-  "ad0aa38ee9fe8b32": "Wähle, wie Dev- und Nightly-Umgebungen gekennzeichnet werden.",
-  "ae855c2abea26b43": "Dev- oder Nightly-Artwork im Kopf der Seitenleiste anzeigen.",
+  "8756effbad301540": "Dein Hintergrundbild scheint oben durch die Seitenleiste.",
+  "29d80ceebc21e834": "Lege unter „Hintergründe“ ein Hintergrundbild fest, um es hier zu zeigen.",
   "a995ac8a302b6845": "Farben & Designs",
   "ae718f151c87307e": "Oberfläche",
   "409e93ab18470e6c": "Passe den Kontrast von Farben und Rahmen in der ganzen Oberfläche an.",
@@ -15960,7 +15990,8 @@
   "d63c0bde4186681f": "Lege fest, wie schnell Panels sich öffnen und schließen.",
   "a7bf434e6b31c8fd": "Dauer der Panel-Animation",
   "2d88cd7fbd517a40": "Panel-Animationen auf Standard zurücksetzen",
-  "8e7e8ecec78893de": "Umgebungskennzeichnung auf Standard zurücksetzen",
+  "a962fc8795182de6": "Seitenleistenecke auf Standard zurücksetzen",
+  "92b7b58d33d3940e": "Seitenleistenecke",
   "1c5bd1c48e01c189": "Umgebungskennzeichnung",
   "505798f02721ab9f": "Branch- und Worktree-Steuerelemente nach dem Start eines Threads unter dem Eingabefeld behalten.",
   "ce581268956c79c1": "Kontext im Eingabefeld auf Standard zurücksetzen",
@@ -16101,7 +16132,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -16110,6 +16150,37 @@
   "3943d8479dc44551": "Energiestatus des Hosts abfragen, wenn kein Client im Vordergrund aktiv ist.",
   "d13f97c11d2f322b": "Alle zurücksetzen",
   "cc310b2ec0179edf": "Hintergrundaktivität konfigurieren",
+  "32759c18c5b8d535": "Bild für den dunklen Modus. Ziehe es oder verschiebe es mit den Pfeiltasten, oder klicke, um ein anderes zu wählen",
+  "0a296fe8552f4196": "Bild für den hellen Modus. Ziehe es oder verschiebe es mit den Pfeiltasten, oder klicke, um ein anderes zu wählen",
+  "b8fe0aa6afc66861": "Bild für den dunklen Modus wählen",
+  "c8652f571fdb2dfb": "Bild für den hellen Modus wählen",
+  "dda54428404721db": "Bild wählen oder hier ablegen",
+  "da55f6746c32a579": "Dunkler Modus",
+  "11b3b4d078f3b735": "Heller Modus",
+  "8f061c2a9c97d1f6": "Verwendet das Bild des hellen Modus",
+  "8d3e49f2a51c6347": "Verwendet das Bild des dunklen Modus",
+  "fd377f3dda2e427c": "Kein Bild",
+  "44b35526644a4fe0": "Ersetzen",
+  "795f6b613f378165": "Entfernen",
+  "773f9211b16e3088": "Anderes wählen",
+  "08a14dfa5e2a3bf0": [["fileName"], " ist kein JPEG-, PNG-, WebP-, AVIF- oder GIF-Bild."],
+  "dbfc439b79627f4a": [["fileName"], " ist größer als ", ["megabytes"], " MB."],
+  "7b4d76f68202273e": [["fileName"], " konnte nicht als Bild gelesen werden."],
+  "41adc9bc5c1084d5": [["fileName"], " konnte nicht im Speicher dieses Browsers gesichert werden."],
+  "e4631c9b339bb0a9": "Hintergrundbild",
+  "0e31af9f13e6f2a9": "Anpassungen",
+  "ed099f109b9697c4": "Wie stark die Hintergrundfarbe des Designs das Bild überdeckt. Erhöhe den Wert, wenn Text schwer lesbar ist.",
+  "eaa9329bbe5d293a": "Abdunkeln auf Standard zurücksetzen",
+  "02286b619c8d9534": "Abdunkeln",
+  "0962b28801440da9": "Macht ein unruhiges Bild hinter der Unterhaltung weicher.",
+  "cebb67d211cf8f42": "Unschärfe auf Standard zurücksetzen",
+  "2ab5f8b81a1fa373": "Unschärfe",
+  "670d9006282787cf": "Nur die Spalte hinter den Nachrichten und dem Eingabefeld weichzeichnen. Der Rest des Bildes bleibt scharf.",
+  "c483910dff56d4a1": "Mittlere Unschärfe auf Standard zurücksetzen",
+  "d23ddace4b9928e1": "Nur hinter der Unterhaltung weichzeichnen",
+  "5344d9ebfae26ed2": "Die ganze Seitenleiste zeigt das Bild durch Milchglas. Das überschreibt die Einstellung „Seitenleistenecke“ unter „Darstellung“.",
+  "3871ddfeca89ced9": "Seitenleistenhintergrund auf Standard zurücksetzen",
+  "f5b6c4e3b2ebc760": "Hintergrund hinter der Seitenleiste anzeigen",
   "f9808ed6776e5b04": "Statisches Präfix",
   "902116e86a4329e5": "Semantisches Präfix",
   "696d4f99ef8a6902": "Eigene Anweisungen",
@@ -21280,6 +21351,7 @@
   "a1b1741582304d10": "Dieses Projekt hat keinen Checkout in dieser Umgebung.",
   "0ece23c84a555473": "Die Umgebung dieses Checkouts ist nicht mehr verfügbar.",
   "236a3358c0e50ed0": "Allgemein",
+  "a47b64c1e735196f": "Hintergründe",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & Pull Requests",
   "6cc80e231e32f6d3": "Tastenkürzel",
@@ -21315,6 +21387,13 @@
   "6d8e3d01a4c7a48f": "neuer thread standard laufzeitmodus beaufsichtigt genehmigungen änderungen automatisch annehmen vollzugriff",
   "07b88f0e514ec75b": "Farbschema",
   "814fc53dfb629524": "darstellung hell dunkel system modus",
+  "95c7e4feb2e6e9c0": "hintergrundbild foto bild chat hintergrund dunkel hell eigenes wallpaper",
+  "8fb4f4f9e4c6ee65": "hintergrund hintergrundbild abdunkeln tönung deckkraft lesbar kontrast",
+  "cbb94babcad8b5d4": "hintergrund hintergrundbild unschärfe weichzeichnen blur",
+  "27ef338f1d27da19": "Mittlere Unschärfe",
+  "7e0e26d2a0ab630b": "hintergrund hintergrundbild unschärfe nachrichten spalte unterhaltung scharf ränder",
+  "a480e9eecad58f9d": "Hinter der Seitenleiste anzeigen",
+  "ec95110c18ecf53f": "hintergrund hintergrundbild seitenleiste milchglas durchscheinend",
   "8892e553d5365d77": "Designs",
   "3dd10a16cd11acfb": "darstellung farben palette benutzerdefiniert import",
   "72710f5a2462e0da": "farben rahmen oberfläche",
@@ -21326,7 +21405,7 @@
   "b5c67211f1634ede": "anpassen layout seitenleiste thread zeile karte branch worktree umgebung rechner projekt pull request issues terminals agenten ausblenden verschieben",
   "a9c3ac6e1ee4a822": "reasoning aufwand denken balken grafik wort bezeichnung stufe eingabefeld",
   "d588ba32a73e7116": "latex tex katex gleichungen formeln markdown",
-  "083607c9731cf2e5": "dev nightly latest kanal artwork badge bezeichnung ausblenden keine",
+  "efef366cf83e8c90": "umgebungskennzeichnung himmel sonnenuntergang artwork hintergrund bild transparent durchsichtig keins",
   "d63f5cf5fed19b5b": "typografie schriftart größe system sans",
   "12133f2f0cd67b83": "typografie schriftart größe eingabefeld eingabe",
   "f6fb2301f2796641": "typografie schriftart größe monospace codeblöcke diffs dateivorschauen",
@@ -21573,8 +21652,6 @@
   "a294d1740aa48375": "Tastenkürzel drücken…",
   "9648647691fbd9e4": "Tastenkürzel ändern",
   "5d79960ab601b701": "Tastenkürzel wählen",
-  "2fbd421139ce3c29": "Zurück",
-  "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
   "aba2fe3ecdb4e1ed": [
     [
@@ -23822,8 +23899,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
@@ -23847,11 +23937,21 @@
     " in den Versionskontrolle-Einstellungen."
   ],
   "a21254b9f28477f8": [["label"], " Konto für ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Diese Anmeldung ist nicht mehr angemeldet, daher verwendet ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " das Standardkonto."
   ],
   "4e1b110c75783939": "Überschreibung entfernen",

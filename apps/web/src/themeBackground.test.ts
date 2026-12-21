@@ -36,6 +36,9 @@ vi.mock(
       assetEnvironment: { createUrl: vi.fn() },
     }) as never,
 );
+vi.mock(import("./themeBackgroundTone"), () => ({
+  measureBackgroundTone: vi.fn(async () => "bright" as const),
+}));
 
 import { applyThemeBackground, startThemeBackground } from "./themeBackground";
 import { invalidateCustomThemes } from "./themePalette";
@@ -55,7 +58,7 @@ function setup(storage: Record<string, string> = {}) {
   invalidateCustomThemes();
   vi.stubGlobal("document", {
     documentElement: {
-      dataset: { themeId: "nightfall" },
+      dataset: { themeId: "nightfall" } as Record<string, string | undefined>,
       classList: { toggle: () => false },
       style: {
         setProperty: (name: string, value: string) => properties.set(name, value),
@@ -107,5 +110,17 @@ describe("theme backgrounds", () => {
     }
     expect(t.fetchBackground).toHaveBeenCalledTimes(5);
     expect(t.properties.get(BACKGROUND)).toMatch(/^url\("blob:/);
+  });
+
+  it("marks the root with the shown image's tone until the image goes away", async () => {
+    using t = setup();
+    t.fetchBackground.mockImplementation(loaded);
+    applyThemeBackground("nightfall");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.documentElement.dataset.themeBackgroundTone).toBe("bright");
+
+    applyThemeBackground(undefined);
+    expect(t.properties.has(BACKGROUND)).toBe(false);
+    expect(document.documentElement.dataset.themeBackgroundTone).toBeUndefined();
   });
 });
