@@ -1722,6 +1722,62 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   }
 }
 
+html[data-theme-id="sunset"] {
+  --surface-grain: none;
+  --sunset-section-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 20px -10px rgb(0 0 0 / 14%);
+
+  @variant dark {
+    --sunset-section-shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 12px 28px -10px rgb(0 0 0 / 75%);
+  }
+
+  /* The card's scroll area clips, so its bubbles use a shadow that fades out within the list's padding. */
+  & [data-slot="thread-details-card"] {
+    --sunset-section-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 8px 14px -7px rgb(0 0 0 / 24%);
+
+    @variant dark {
+      --sunset-section-shadow: 0 1px 3px rgb(0 0 0 / 70%), 0 8px 14px -7px rgb(0 0 0 / 100%);
+    }
+  }
+
+  /* Keeps Tailwind's ring layers so selected tiles still show their accent ring. */
+  & [data-section-card] {
+    box-shadow:
+      var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+      var(--sunset-section-shadow);
+  }
+
+  /* The active theme card draws its ring as an inline box-shadow, which this rule must keep. */
+  & [data-section-card][style*="box-shadow"] {
+    box-shadow:
+      inset 0 0 0 1px var(--ring),
+      var(--sunset-section-shadow) !important;
+  }
+
+  & [data-slot="composer-shell"] {
+    --chat-composer-outline: var(--app-theme-border);
+  }
+
+  & [data-app-sidebar] {
+    border-color: var(--sidebar-border);
+  }
+
+  & .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+    color: var(--app-theme-accent);
+  }
+
+  & [data-slot="composer-send"]:not([data-send-disc]) {
+    &:disabled {
+      opacity: 0.64;
+    }
+    /* A faded sky looks like the live button, so an idle disabled button turns gray instead. */
+    &:disabled:not([aria-busy="true"]) {
+      opacity: 1;
+      filter: grayscale(1);
+    }
+  }
+}
+
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
 [data-app-sidebar] {
