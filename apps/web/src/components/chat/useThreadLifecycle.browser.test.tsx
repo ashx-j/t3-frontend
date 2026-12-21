@@ -124,6 +124,7 @@ function RestoreBranchHarness(props: {
     runtimeMode: "full-access" as never,
     isWorking: false,
     runIsLive: false,
+    composerBar: false,
     pendingBackgroundTasks: [{ taskId: "background-command", kind: "command" }] as never,
     turnItems: [],
     activePendingApproval: null as never,

@@ -254,7 +254,7 @@ export function backgroundWorkNowItems(
   };
 }
 
-interface BackgroundWorkNowInput {
+export interface BackgroundWorkNowInput {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;

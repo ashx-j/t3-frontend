@@ -478,6 +478,7 @@ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-reque
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
+import { BackgroundWorkTab } from "./chat/BackgroundWorkTab";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -2987,6 +2988,7 @@ export default function ChatView(props: ChatViewProps) {
     activeBranchMismatchKey,
     attentionNow,
     workNow,
+    backgroundWorkTab,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,
@@ -3019,6 +3021,7 @@ export default function ChatView(props: ChatViewProps) {
     isWorking,
     // A waiting run is checkpoint drain; Stop there reaches its background work.
     runIsLive: (isWorking && activeRuntime?.status !== "waiting") || phase === "connecting",
+    composerBar,
     pendingBackgroundTasks,
     turnItems: serverProjection?.turnItems ?? EMPTY_TURN_ITEMS,
     activePendingApproval,
@@ -4677,7 +4680,13 @@ export default function ChatView(props: ChatViewProps) {
                                 ref={setComposerLedgeElement}
                                 inert={queuedRunEdit.isSaving}
                                 className="justify-end overflow-x-visible px-1 pt-2"
-                              />
+                              >
+                                <BackgroundWorkTab
+                                  key={routeThreadKey}
+                                  work={backgroundWorkTab}
+                                  pullRequests={(activeThreadShell ?? activeThread)?.pullRequests}
+                                />
+                              </ComposerSurface.ContextStrip>
                             ) : null}
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">
