@@ -73,7 +73,6 @@ import { LiveRoll, useLiveRoll } from "./LiveRoll";
 import { LiveThoughtBox, useThoughtOpen } from "./LiveThoughtBox";
 import { LiveToolExtras } from "./LiveToolExtras";
 import { TypedReveal } from "./TypedReveal";
-import { LIVE_ACTIVITY_ROW_ID } from "./MessagesTimeline.logic";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useMcpServerIcon } from "./McpServerIconsContext";
@@ -522,17 +521,11 @@ function liveThoughtPreview(row: LiveActivityTimelineRowData): string {
     : "";
 }
 
-function LiveStatus({ row, frozen }: { row: LiveActivityTimelineRowData; frozen: boolean }) {
-  return row.kind === "thinking" ? (
-    <ThinkingStatus row={row} />
-  ) : (
-    <WorkLiveStatus row={row} frozen={frozen} />
-  );
+function LiveStatus({ row }: { row: LiveActivityTimelineRowData }) {
+  return row.kind === "thinking" ? <ThinkingStatus row={row} /> : <WorkLiveStatus row={row} />;
 }
 
-const renderLiveStatus = (row: LiveActivityTimelineRowData, current: boolean) => (
-  <LiveStatus row={row} frozen={!current} />
-);
+const renderLiveStatus = (row: LiveActivityTimelineRowData) => <LiveStatus row={row} />;
 
 /**
  * The live row of a turn. Both row kinds render one tree, so the thought line and the slab stay
@@ -790,7 +783,7 @@ function LiveActivityContent({
   );
 }
 
-function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) {
+function WorkLiveStatus({ row }: { row: WorkLiveRow }) {
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
@@ -839,14 +832,7 @@ function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) 
         failed={failed}
         active={row.active}
       />
-      {row.active && !failed && !reasoning ? (
-        <LiveToolExtras
-          key={row.entry.id}
-          entry={row.entry}
-          showsOutput={row.id === LIVE_ACTIVITY_ROW_ID}
-          frozen={frozen}
-        />
-      ) : null}
+      {row.active && !failed && !reasoning ? <LiveToolExtras entry={row.entry} /> : null}
     </div>
   );
 }
