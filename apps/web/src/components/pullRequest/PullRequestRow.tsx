@@ -2,8 +2,8 @@ import type { PullRequestAction } from "@t3tools/contracts";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { T, useMessages } from "gt-react";
-import { EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { SearchIcon, UserRoundXIcon } from "lucide-react";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestStackPopover } from "./PullRequestStackPopover";
 import {
@@ -12,12 +12,14 @@ import {
 } from "./PullRequestSpeedActions";
 import { memo, type ReactNode, type RefCallback } from "react";
 
-import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 
+import { Badge } from "../ui/badge";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
+import { pullRequestLabelColor } from "./pullRequestList.logic";
 import { openOnHostLabel, showPullRequestLinkContextMenu } from "./pullRequestLinkContextMenu";
 import {
   PULL_REQUEST_PAGE_ROW_CLASS,
@@ -29,142 +31,126 @@ import {
 } from "./PullRequestListRow";
 import { PullRequestPrivateMark } from "./PullRequestDetailLayout";
 import {
-  PullRequestLabelChip,
+  PullRequestReviewDecisionGlyph,
   resolvePullRequestConflict,
-  resolvePullRequestState,
-  reviewDecisionPresentation,
 } from "./pullRequestPresentation";
-import type { PullRequestGlyphIcon } from "./pullRequestIcons";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const LABEL_SLOTS = [
-  { overflow: "@xl/pr-row-meta:hidden" },
-  { overflow: "@3xl/pr-row-meta:hidden" },
-  { overflow: "" },
+  { shown: "hidden @lg/pr-row-meta:inline-flex", overflow: "@2xl/pr-row-meta:hidden" },
+  { shown: "hidden @2xl/pr-row-meta:inline-flex", overflow: "@4xl/pr-row-meta:hidden" },
+  { shown: "hidden @4xl/pr-row-meta:inline-flex", overflow: "" },
 ] as const;
+
+// Labels are context, not status: a colored dot keeps them findable without a filled chip each.
+function PullRequestRowLabel({
+  label,
+  className,
+  children,
+}: {
+  label: EnvironmentPullRequestEntry["labels"][number];
+  className: string;
+  children: ReactNode;
+}) {
+  const color = pullRequestLabelColor(label.color);
+  const content = (
+    <span className={cn("min-w-0 max-w-40 items-center gap-1", className)}>
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
+        style={color ? { backgroundColor: color } : undefined}
+      />
+      <span className="truncate">{label.name}</span>
+      {label.description ? <span className="sr-only">: {label.description}</span> : null}
+      {children}
+    </span>
+  );
+  if (!label.description) return content;
+  return <SharedTooltipTrigger render={content} label={label.description} />;
+}
 
 function PullRequestRowLabels({ labels }: { labels: EnvironmentPullRequestEntry["labels"] }) {
   if (labels.length === 0) return null;
   return (
-    <span className="flex min-w-0 items-center gap-1">
+    <span className="flex min-w-0 items-center gap-2.5">
       {LABEL_SLOTS.map((slot, index) => {
         const label = labels[index];
         if (!label) return null;
         const remaining = labels.length - index - 1;
         return (
-          <PullRequestLabelChip
-            key={label.name}
-            label={label}
-            className={
-              index === 0
-                ? ""
-                : index === 1
-                  ? "hidden @xl/pr-row-meta:inline-flex"
-                  : "hidden @3xl/pr-row-meta:inline-flex"
-            }
-          >
+          <PullRequestRowLabel key={label.name} label={label} className={slot.shown}>
             {remaining > 0 ? (
-              <span className={cn("shrink-0", slot.overflow)}>+{remaining}</span>
+              <span className={cn("shrink-0 text-muted-foreground/70", slot.overflow)}>
+                +{remaining}
+              </span>
             ) : null}
-          </PullRequestLabelChip>
+          </PullRequestRowLabel>
         );
       })}
     </span>
   );
 }
 
-function PullRequestRowStatusWord({
-  Icon,
-  toneClassName,
-  children,
-}: {
-  Icon: LucideIcon | PullRequestGlyphIcon;
-  toneClassName?: string;
-  children: ReactNode;
-}) {
+// A passing state is the expected one, so its colored icon would only add noise. `!` beats the
+// icon's own dark-mode tone.
+const QUIET_ICON_CLASS = "inline-flex [&_svg]:text-muted-foreground/60!";
+
+/** What blocks a merge reads as text; everything else stays an icon with a tooltip. */
+function PullRequestRowStatus({ entry }: { entry: EnvironmentPullRequestEntry }) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const conflict = resolvePullRequestConflict(entry, resolve);
+  const checksReference = {
+    ...pullRequestPanelReference({ ...entry, host: entry.host.toLowerCase() }),
+    allowStale: false,
+  };
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <Icon aria-hidden className={cn("size-3 shrink-0", toneClassName)} />
-      <span className="truncate">{children}</span>
+    <span className="flex shrink-0 items-center gap-1.5">
+      {conflict === null ? null : (
+        <SharedTooltipTrigger render={<Badge variant="error" />} label={conflict.label}>
+          <conflict.Icon aria-hidden />
+          <T>Conflicts</T>
+        </SharedTooltipTrigger>
+      )}
+      {entry.checksState === "failing" ? (
+        <PullRequestChecksPopover
+          checksState={entry.checksState}
+          environmentId={entry.environmentId}
+          reference={checksReference}
+          label={gt`Checks failing`}
+          variant="badge"
+        />
+      ) : null}
+      {entry.reviewDecision === "changes-requested" ? (
+        <Badge variant="warning">
+          <UserRoundXIcon aria-hidden />
+          <T>Changes requested</T>
+        </Badge>
+      ) : null}
+      {entry.visibility === "private" ? (
+        <PullRequestPrivateMark className="size-3 text-muted-foreground" />
+      ) : null}
+      {entry.checksState === "passing" ? (
+        <span className={QUIET_ICON_CLASS}>
+          <PullRequestChecksPopover
+            checksState={entry.checksState}
+            environmentId={entry.environmentId}
+            reference={checksReference}
+          />
+        </span>
+      ) : entry.checksState === "pending" ? (
+        <PullRequestChecksPopover
+          checksState={entry.checksState}
+          environmentId={entry.environmentId}
+          reference={checksReference}
+        />
+      ) : null}
+      {entry.reviewDecision === undefined || entry.reviewDecision === "changes-requested" ? null : (
+        <span className={QUIET_ICON_CLASS}>
+          <PullRequestReviewDecisionGlyph decision={entry.reviewDecision} />
+        </span>
+      )}
     </span>
   );
-}
-
-/**
- * What an open pull request waits on, in words: failing checks first, then conflicts, requested
- * changes, a draft, your review, running checks, a missing review, and last ready or passing.
- * Null when there is nothing to say, so the row keeps its time-only layout.
- */
-function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: MessageResolver) {
-  if (entry.state !== "open") return null;
-  const checks = (label: ReactNode) =>
-    entry.checksState === undefined ? null : (
-      <PullRequestChecksPopover
-        checksState={entry.checksState}
-        environmentId={entry.environmentId}
-        reference={{
-          ...pullRequestPanelReference({ ...entry, host: entry.host.toLowerCase() }),
-          allowStale: false,
-        }}
-        label={<span className="truncate">{label}</span>}
-      />
-    );
-  if (entry.checksState === "failing") return checks(<T>Checks failing</T>);
-  // A draft's conflict outranks the draft here; the shared resolver hides it for other callers.
-  const conflict = resolvePullRequestConflict({ ...entry, isDraft: false }, resolve);
-  if (conflict) {
-    return (
-      <SharedTooltipTrigger
-        render={<span className="flex min-w-0 items-center gap-1" />}
-        label={conflict.label}
-      >
-        <conflict.Icon aria-hidden className={cn("size-3 shrink-0", conflict.toneClassName)} />
-        <span className="truncate">{conflict.label}</span>
-      </SharedTooltipTrigger>
-    );
-  }
-  const review =
-    entry.reviewDecision === undefined ? null : reviewDecisionPresentation(entry.reviewDecision);
-  if (review && entry.reviewDecision === "changes-requested") {
-    return (
-      <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-        {resolve(review.label)}
-      </PullRequestRowStatusWord>
-    );
-  }
-  if (entry.isDraft) {
-    const draft = resolvePullRequestState(entry, resolve);
-    return (
-      <PullRequestRowStatusWord Icon={draft.Icon} toneClassName={draft.toneClassName}>
-        {draft.label}
-      </PullRequestRowStatusWord>
-    );
-  }
-  if (entry.viewerReviewRequested) {
-    return (
-      <PullRequestRowStatusWord Icon={EyeIcon}>
-        <T>Your review</T>
-      </PullRequestRowStatusWord>
-    );
-  }
-  if (entry.checksState === "pending") return checks(<T>Checks running</T>);
-  if (review && entry.reviewDecision === "review-required") {
-    return (
-      <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-        <T>Review required</T>
-      </PullRequestRowStatusWord>
-    );
-  }
-  if (review && entry.reviewDecision === "approved") {
-    return (
-      checks(<T>Ready to merge</T>) ?? (
-        <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-          {resolve(review.label)}
-        </PullRequestRowStatusWord>
-      )
-    );
-  }
-  return checks(<T>Checks passing</T>);
 }
 
 export type PullRequestRowTarget = Pick<
@@ -175,6 +161,7 @@ export type PullRequestRowTarget = Pick<
 function PullRequestRowImpl({
   entry,
   selected,
+  showAuthor,
   showProjectTitle,
   showProvider,
   environmentLabel,
@@ -191,6 +178,9 @@ function PullRequestRowImpl({
 }: {
   entry: EnvironmentPullRequestEntry;
   selected: boolean;
+  /** Off where every row is the viewer's own. */
+  showAuthor: boolean;
+  /** Off when every row on screen comes from one repository. */
   showProjectTitle: boolean;
   showProvider: boolean;
   environmentLabel?: string;
@@ -209,17 +199,16 @@ function PullRequestRowImpl({
 }) {
   const m = useMessages();
   const { Icon, providerName, terminology } = getSourceControlPresentationForKind(entry.provider);
-  const resolve = useMessages();
   return (
     <div
       ref={statsRef}
       data-pull-request-stats-key={statsKey}
       data-pull-request-key={statsKey}
       className={cn(
-        "flex items-center rounded-md [content-visibility:auto] [contain-intrinsic-block-size:56.5px]",
+        "flex items-center rounded-lg transition-colors duration-150 ease-out [content-visibility:auto] [contain-intrinsic-block-size:60px]",
         selected
           ? "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-          : "hover:bg-accent/60",
+          : "hover:bg-accent/50",
       )}
     >
       <button
@@ -234,39 +223,18 @@ function PullRequestRowImpl({
         onBlur={(event) => {
           if (!event.currentTarget.matches(":hover")) onIntent?.(null);
         }}
-        className={cn(PULL_REQUEST_ROW_CLASS, PULL_REQUEST_PAGE_ROW_CLASS)}
+        className={cn(PULL_REQUEST_ROW_CLASS, PULL_REQUEST_PAGE_ROW_CLASS, "gap-3 rounded-lg")}
       >
         <PullRequestRowGlyph
           state={entry.state}
           isDraft={entry.isDraft}
-          mergeability={entry.mergeability}
-          baseBranch={entry.baseBranch}
-          className="mt-0.75 self-start"
+          className="self-start pt-0.5"
         />
         <PullRequestRowLines
-          number={
-            <span
-              className={PULL_REQUEST_ROW_NUMBER_CLASS}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void showPullRequestLinkContextMenu({
-                  url: entry.url,
-                  openLabel: openOnHostLabel(sourceControlClients.get(entry.provider), m),
-                  position: { x: event.clientX, y: event.clientY },
-                  source: contextMenuSourceOf(event),
-                });
-              }}
-            >
-              #{entry.number}
-            </span>
-          }
+          // Titles line up: the number leads the metadata line instead.
+          number={null}
           title={entry.title}
-          signals={
-            entry.visibility === "private" ? (
-              <PullRequestPrivateMark className="size-3 text-muted-foreground" />
-            ) : null
-          }
+          signals={<PullRequestRowStatus entry={entry} />}
           status={
             <>
               {entry.stack ? (
@@ -298,13 +266,13 @@ function PullRequestRowImpl({
               />
             </>
           }
-          metaClassName="@container/pr-row-meta"
+          metaClassName="@container/pr-row-meta mt-0.5 gap-2.5 text-xs"
           meta={
             <>
               {matchedElsewhere ? (
                 <SharedTooltipTrigger
                   render={
-                    <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full border border-border/60 px-1 text-3xs" />
+                    <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full bg-muted px-1.5 text-2xs" />
                   }
                   label={
                     <>
@@ -321,6 +289,21 @@ function PullRequestRowImpl({
                   </span>
                 </SharedTooltipTrigger>
               ) : null}
+              <span
+                className={PULL_REQUEST_ROW_NUMBER_CLASS}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void showPullRequestLinkContextMenu({
+                    url: entry.url,
+                    openLabel: openOnHostLabel(sourceControlClients.get(entry.provider), m),
+                    position: { x: event.clientX, y: event.clientY },
+                    source: contextMenuSourceOf(event),
+                  });
+                }}
+              >
+                #{entry.number}
+              </span>
               {showProvider ? (
                 <SharedTooltipTrigger
                   render={<span className="inline-flex shrink-0" />}
@@ -329,19 +312,22 @@ function PullRequestRowImpl({
                   <Icon aria-label={providerName} className="size-3" />
                 </SharedTooltipTrigger>
               ) : null}
-              <PullRequestRowAuthor
-                actor={entry.author}
-                className="min-w-3.5 max-w-40"
-                labelClassName="sr-only @xs/pr-row-meta:not-sr-only @xs/pr-row-meta:truncate"
-              />
-              {showProjectTitle ? <span className="truncate">{entry.repository}</span> : null}
+              {showAuthor ? (
+                <PullRequestRowAuthor
+                  actor={entry.author}
+                  className="min-w-3.5 max-w-32 shrink-0"
+                  labelClassName="sr-only @xs/pr-row-meta:not-sr-only @xs/pr-row-meta:truncate"
+                />
+              ) : null}
+              {showProjectTitle ? (
+                <span className="min-w-0 shrink truncate">{entry.repository}</span>
+              ) : null}
               {environmentLabel ? (
                 <span className="min-w-0 max-w-32 truncate">{environmentLabel}</span>
               ) : null}
-              {entry.labels.length > 0 ? <PullRequestRowLabels labels={entry.labels} /> : null}
+              <PullRequestRowLabels labels={entry.labels} />
             </>
           }
-          metaStatus={pullRequestRowStatus(entry, resolve)}
           updatedAt={entry.updatedAt}
           layout="page"
         />

@@ -1318,6 +1318,7 @@ export function PullRequestsPage() {
       busy={typedQuery.length > 0 && (!querySettled || showingCarried)}
       onChange={(query) => updateListScope({ q: query || undefined })}
       onSubmit={(query) => openPullRequestReference(query) || submitQuery(query)}
+      variant="filled"
     />
   );
   const panelToggleControls = (
@@ -1497,7 +1498,7 @@ export function PullRequestsPage() {
       label={gt`Sort pull requests`}
       triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
       triggerLabel={gt({ context: "verb, sort a list" })`Sort`}
-      outlined
+      trigger="toolbar"
       value={sort}
       options={resolveFilterOptions(SORT_OPTIONS, resolve)}
       onChange={(next) => updateListScope({ sort: next })}
@@ -1565,6 +1566,7 @@ export function PullRequestsPage() {
         kind={PULL_REQUEST_SAVED_VIEWS}
         preferences={search}
         onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
+        triggerVariant="ghost-muted"
       />
     ),
     rightPanelControl: !pullRequestsSupported ? null : (

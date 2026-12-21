@@ -14,6 +14,8 @@ export function SettingsGroup({
   return (
     <div
       data-slot="settings-group"
+      // Themes can draw a section shadow on every grouped card through this hook.
+      data-section-card={variant === "grouped" || undefined}
       {...props}
       className={cn(
         "relative overflow-visible text-foreground",

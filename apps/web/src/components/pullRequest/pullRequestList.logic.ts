@@ -66,6 +66,9 @@ type ScopedEntry = PullRequestListEntry & { readonly environmentId?: string };
 const pullRequestViewerKey = (entry: ScopedEntry): string =>
   `${entry.environmentId ?? ""} ${entry.host}`;
 
+// Review requests lead: they wait on the viewer, where their own pull requests wait on others.
+const GROUP_ORDER: ReadonlyArray<PullRequestGroupKey> = ["reviewRequested", "authored", "others"];
+
 const GROUP_LABELS: Record<PullRequestGroupKey, string> = {
   reviewRequested: msg("Review requested"),
   authored: msg("Authored"),
@@ -375,9 +378,11 @@ export function groupPullRequestsByInvolvement<Entry extends ScopedEntry>(
       buckets.others.push(entry);
     }
   }
-  return (["authored", "reviewRequested", "others"] as const)
-    .filter((key) => buckets[key].length > 0)
-    .map((key) => ({ key, label: GROUP_LABELS[key], entries: buckets[key] }));
+  return GROUP_ORDER.filter((key) => buckets[key].length > 0).map((key) => ({
+    key,
+    label: GROUP_LABELS[key],
+    entries: buckets[key],
+  }));
 }
 
 export function pullRequestEntryKey(entry: ScopedEntry): string {
@@ -556,21 +561,16 @@ export function partitionPullRequestsWithPriority<Entry extends PullRequestListE
       others.push(entry);
     }
   }
-  return (
-    [
-      {
-        key: "authored",
-        entries: sortPullRequestsByRecency([...authoredByKey.values()]),
-      },
-      {
-        key: "reviewRequested",
-        entries: sortPullRequestsByRecency([...reviewByKey.values()]),
-      },
-      { key: "others", entries: others },
-    ] as const
-  )
-    .filter((group) => group.entries.length > 0)
-    .map((group) => ({ ...group, label: GROUP_LABELS[group.key] }));
+  const buckets: Record<PullRequestGroupKey, ReadonlyArray<Entry>> = {
+    reviewRequested: sortPullRequestsByRecency([...reviewByKey.values()]),
+    authored: sortPullRequestsByRecency([...authoredByKey.values()]),
+    others,
+  };
+  return GROUP_ORDER.filter((key) => buckets[key].length > 0).map((key) => ({
+    key,
+    label: GROUP_LABELS[key],
+    entries: buckets[key],
+  }));
 }
 
 export type PullRequestDiffStats = ReadonlyMap<

@@ -55,10 +55,12 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
   kind,
   preferences,
   onApply,
+  triggerVariant = "outline",
 }: {
   kind: SavedViewsKind<Preferences, Stored, Encoded>;
   preferences: Preferences;
   onApply: (preferences: Preferences) => void;
+  triggerVariant?: "outline" | "ghost-muted";
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -149,7 +151,10 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
       <Menu>
         <SharedTooltipTrigger
           render={
-            <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
+            <MenuTrigger
+              render={<Button variant={triggerVariant} />}
+              aria-label={savedViewsLabel}
+            />
           }
           label={
             selectedView ? (

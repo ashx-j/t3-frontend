@@ -814,7 +814,7 @@ export function IssuesPage() {
                   label={gt`Sort issues`}
                   triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
                   triggerLabel={gt({ context: "verb, button that sorts a list" })`Sort`}
-                  outlined
+                  trigger="outline"
                   value={search.order ?? "updated"}
                   options={resolveFilterOptions(SORT_OPTIONS, resolve)}
                   onChange={(order) =>

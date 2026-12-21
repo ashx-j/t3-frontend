@@ -15,7 +15,7 @@ export function PullRequestCompactFilterMenu<Value extends string>({
   label,
   triggerIcon,
   triggerLabel,
-  outlined = false,
+  trigger = "compact",
   small = false,
   iconOnly = false,
   value,
@@ -26,7 +26,8 @@ export function PullRequestCompactFilterMenu<Value extends string>({
   label: string;
   triggerIcon?: ReactNode;
   triggerLabel?: string;
-  outlined?: boolean;
+  /** `compact` sits in a breadcrumb, `outline` and `toolbar` beside a search field. */
+  trigger?: "compact" | "outline" | "toolbar";
   small?: boolean;
   iconOnly?: boolean;
   value: Value;
@@ -45,10 +46,13 @@ export function PullRequestCompactFilterMenu<Value extends string>({
         }
         title={iconOnly ? gt`${{ label }}: ${{ value: current.label }}` : undefined}
         render={
-          outlined ? (
-            <Button variant="outline" size={iconOnly ? "icon" : small ? "xs" : "default"} />
-          ) : (
+          trigger === "compact" ? (
             <Button variant="ghost-muted" size="sm" />
+          ) : (
+            <Button
+              variant={trigger === "outline" ? "outline" : "ghost-muted"}
+              size={iconOnly ? "icon" : small ? "xs" : "default"}
+            />
           )
         }
         className={cn("min-w-0", className)}
