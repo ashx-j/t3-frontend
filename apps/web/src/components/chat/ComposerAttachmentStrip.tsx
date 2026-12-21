@@ -17,6 +17,7 @@ import {
   KeyRoundIcon,
   PaperclipIcon,
   PlayIcon,
+  PlusIcon,
   XIcon,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
@@ -847,28 +848,37 @@ export function ComposerAttachInput({
   );
 }
 
+/** `plus` is the 36px button at the start of a thread's composer bar. */
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
   onAddSecret,
+  plus = false,
 }: {
   readonly onOpenPicker: () => void;
+  readonly plus?: boolean;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
   readonly onAddSecret?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
-  const icon = <PaperclipIcon className="translate-y-px" />;
+  const icon = plus ? (
+    <PlusIcon />
+  ) : (
+    // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
+    <PaperclipIcon className="translate-y-px" />
+  );
+  const buttonLook = plus
+    ? ({ variant: "ghost-muted", size: "icon", className: "sm:size-9" } as const)
+    : ({ variant: "ghost", size: "icon-sm" } as const);
   if (onPickFolder === undefined && onAddSecret === undefined) {
     return (
       <SharedTooltipTrigger
         render={
           <Button
             type="button"
-            variant="ghost"
-            size="icon-sm"
+            {...buttonLook}
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
             aria-label={gt`Attach files`}
@@ -894,9 +904,7 @@ export function ComposerAttachButton({
     <Menu>
       <SharedTooltipTrigger
         render={
-          <MenuTrigger
-            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
-          />
+          <MenuTrigger render={<Button type="button" {...buttonLook} aria-label={label} />} />
         }
         label={label}
       >
