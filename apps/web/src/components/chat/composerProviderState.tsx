@@ -204,3 +204,27 @@ export function resolveComposerTraitsInput(
   if (!persistence) return null;
   return { ...rest, ...persistence, modelOptions: selections };
 }
+
+/**
+ * The traits input for a picker row whose model the composer does not show. `modelOptions` are
+ * the options a pick of the model restores, and a change reports the options to pick it with.
+ */
+export function resolveModelRowTraitsInput(input: {
+  provider: ProviderDriverKind;
+  instanceId: ProviderInstanceId;
+  model: string;
+  models: ReadonlyArray<ServerProviderModel>;
+  modelOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+  promptUltrathink: PromptUltrathink;
+  onPromptEdit: (edit: (prompt: string) => string) => void;
+  onModelOptionsChange: (options: ReadonlyArray<ProviderOptionSelection> | undefined) => void;
+}): TraitsSelectionInput {
+  const { selections } = resolveComposerOptionSelections(
+    input.models,
+    input.model,
+    input.provider,
+    input.modelOptions,
+    undefined,
+  );
+  return { ...input, modelOptions: selections };
+}

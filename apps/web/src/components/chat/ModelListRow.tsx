@@ -1,12 +1,11 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
-import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -27,12 +26,17 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
   isSelected: boolean;
+  /** Off where every row is one provider's, which the provider row already names. */
+  showProviderIcon: boolean;
+  /** Shown muted after the name, such as the effort the model would run at. */
+  detail?: string | null;
+  /** Between the name and the detail, such as the model's speed bolt. */
+  speed?: ReactNode;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
-  jumpLabel?: string | null;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
@@ -43,47 +47,56 @@ export const ModelListRow = memo(function ModelListRow(props: {
     subProvider: props.subProvider,
   };
 
+  const modelKey = modelPickerModelKey(props.instanceId, props.slug);
+
   const row = (
     <ComboboxItem
       hideIndicator
       selectedFill={false}
+      hoverFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={modelKey}
+      data-model-key={modelKey}
       disabled={Boolean(props.disabledReason)}
+      // Names the row in full on hover only when its name is cut off.
+      onPointerEnter={(event) => {
+        const row = event.currentTarget;
+        const name = row.querySelector("[data-model-row-name]");
+        row.title = name && name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
+      }}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
         props.disabledReason &&
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
-      <ProviderInstanceIcon
-        driverKind={props.driverKind}
-        displayName={props.providerDisplayName}
-        accentColor={props.providerAccentColor}
-        acpRegistryAgentId={props.acpRegistryAgentId}
-        acpRegistryIconUrl={props.acpRegistryIconUrl}
-        showBadge={props.showInstanceBadge}
-        badgeText={props.providerBadgeText}
-        className="h-4"
-        size="compact"
-        iconClassName="size-4"
-        indicatorBackground="var(--popover)"
-      />
+      {props.showProviderIcon ? (
+        <ProviderInstanceIcon
+          driverKind={props.driverKind}
+          displayName={props.providerDisplayName}
+          accentColor={props.providerAccentColor}
+          acpRegistryAgentId={props.acpRegistryAgentId}
+          acpRegistryIconUrl={props.acpRegistryIconUrl}
+          showBadge={props.showInstanceBadge}
+          badgeText={props.providerBadgeText}
+          className="h-4"
+          size="compact"
+          iconClassName="size-4"
+          indicatorBackground="var(--popover)"
+        />
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div
-          className="min-w-0 truncate text-sm font-normal leading-snug"
-          // Names the row in full on hover only when it is cut off.
-          onPointerEnter={(event) => {
-            const name = event.currentTarget;
-            name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
-          }}
-        >
+        <div className="min-w-0 truncate text-sm font-normal leading-snug" data-model-row-name>
           {getDisplayModelName(model)}
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
-        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+        {props.speed}
+        {props.detail ? (
+          <span className="shrink-0 text-sm text-muted-foreground" data-model-row-detail>
+            {props.detail}
+          </span>
+        ) : null}
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
             {props.subProvider}
@@ -125,7 +138,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                   "size-3.5 sm:size-3",
                   props.isFavorite && "fill-current text-warning",
                   (!props.isFavorite || props.favoriteStarOnHover) &&
-                    "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
+                    "opacity-0 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
                 )}
               />
             </Button>
@@ -133,7 +146,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
           align="center"
         />
-        {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
+        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
       </div>
     </ComboboxItem>
   );

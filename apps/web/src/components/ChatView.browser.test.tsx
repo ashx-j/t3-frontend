@@ -55,7 +55,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -393,6 +393,38 @@ it.each(["new", "existing"] as const)(
     launch.release();
   },
 );
+
+it("a thread with messages keeps its model control under the composer, and focusing it on a phone keeps the composer open", async () => {
+  const thread = threadWithHistory("thread-ledge-phone", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(390, 844);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const modelControl = page.getByRole("button", { name: /, Permissions: / });
+  expect(modelControl.element().closest("[data-composer-ledge-control]")).not.toBeNull();
+  expect(modelControl.element().closest("form[data-chat-composer-form]")).toBeNull();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+
+  // Chrome on Android focuses a tapped button; the collapse check runs on the next frame.
+  using _timers = fakeTimers();
+  (modelControl.element() as HTMLElement).focus();
+  await act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+});
 
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
@@ -805,7 +837,7 @@ it("returns focus to the pop-out composer when one of its menus closes", async (
   const popoutWindow = threadPopoutWindow(threadRef)!;
   const popout = popoutWindow.document;
   const trigger = await vi.waitFor(() => {
-    const button = popout.querySelector<HTMLButtonElement>('button[aria-label="GPT-5.4"]');
+    const button = popout.querySelector<HTMLButtonElement>('button[aria-label^="GPT-5.4"]');
     expect(button).not.toBeNull();
     return button!;
   });

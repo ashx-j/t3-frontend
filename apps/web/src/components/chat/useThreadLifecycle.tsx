@@ -129,6 +129,8 @@ interface ThreadLifecycleInput {
   readonly isWorking: boolean;
   /** Also true while the server prepares, starts, or queues a run this client did not send. */
   readonly runIsLive: boolean;
+  /** The one-row composer shows background work as its tab, so the timeline leaves it out. */
+  readonly composerBar: boolean;
   readonly pendingBackgroundTasks: Parameters<typeof backgroundWorkNowItems>[0]["tasks"];
   readonly turnItems: Parameters<typeof backgroundWorkNowItems>[0]["turnItems"];
   readonly activePendingApproval: PendingThreadRequests["activePendingApproval"];
@@ -182,6 +184,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     runtimeMode,
     isWorking,
     runIsLive,
+    composerBar,
     pendingBackgroundTasks,
     turnItems,
     activePendingApproval,
@@ -659,23 +662,29 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           onForceStop: () => void forceStop.forceStopThread(activeThread.id, runStop.runId),
         })
       : null;
-  const backgroundWorkNow = activeThread
-    ? backgroundWorkNowItems(
-        {
-          environmentId,
-          threadId: activeThread.id,
-          tasks: activeBackgroundTasks,
-          turnItems,
-          locale,
-          // Interrupt stops the active run first, not this work; the composer owns that Stop.
-          stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
-          stopping: isStoppingBackgroundWork,
-          onStop: handleStopBackgroundWorkStable,
-          onOpenThread: onOpenRelatedThreadStable,
-        },
-        messages,
-      )
+  const backgroundWork = activeThread
+    ? {
+        environmentId,
+        threadId: activeThread.id,
+        tasks: activeBackgroundTasks,
+        turnItems,
+        locale,
+        // Interrupt stops the active run first, not this work; the composer owns that Stop.
+        stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
+        stopping: isStoppingBackgroundWork,
+        onStop: handleStopBackgroundWorkStable,
+        onOpenThread: onOpenRelatedThreadStable,
+      }
     : null;
+  const backgroundWorkNow = backgroundWork
+    ? backgroundWorkNowItems(backgroundWork, messages)
+    : null;
+  // Work only the user can finish keeps its timeline line; the bar's tab takes the rest.
+  const backgroundWorkTasks = activeBackgroundTasks.filter((task) => task.needsUserAction !== true);
+  const backgroundWorkTab =
+    composerBar && backgroundWork && backgroundWorkTasks.length > 0
+      ? { ...backgroundWork, tasks: backgroundWorkTasks }
+      : null;
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
   const settledAt = activeThreadShell?.settledAt ?? null;
   const threadStatusLine = activeThreadSnoozed ? (
@@ -820,7 +829,13 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       runStop?.state === "unresponsive"
         ? runStopNow
         : (backgroundWorkNow?.userAction ?? childInputNow),
-    workNow: runStop?.state === "stopping" ? runStopNow : (backgroundWorkNow?.background ?? null),
+    workNow:
+      runStop?.state === "stopping"
+        ? runStopNow
+        : composerBar
+          ? null
+          : (backgroundWorkNow?.background ?? null),
+    backgroundWorkTab,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,

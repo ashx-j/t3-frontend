@@ -82,8 +82,8 @@ type SpeechControlsProps = {
   rawAudio?: boolean | undefined;
   shortcutLabel?: string | null | undefined;
   disabled?: boolean | undefined;
-  /** Compact matches the `xs` buttons beside text-field editors. */
-  size?: "default" | "compact" | undefined;
+  /** Compact matches the `xs` buttons beside text-field editors; bar sits over a thread bar's glow. */
+  size?: "default" | "compact" | "bar" | undefined;
   /**
    * Errors, a model download and transcript cleanup report in `ComposerSpeechNotice`, floating
    * beside this control, so the control keeps one size in every state.
@@ -139,8 +139,8 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
       render={
         <Button
           type="button"
-          size={props.size === "compact" ? "icon-xs" : "icon-sm"}
-          variant="ghost"
+          size={props.size === "compact" ? "icon-xs" : props.size === "bar" ? "icon" : "icon-sm"}
+          variant={props.size === "bar" ? "glow" : "ghost"}
           aria-label={label}
           aria-busy={!idle && !recording ? true : undefined}
           aria-disabled={!idle && !recording ? true : undefined}
@@ -149,7 +149,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           onPointerEnter={idle ? props.onPrewarm : undefined}
           onFocus={idle ? props.onPrewarm : undefined}
           onClick={onClick}
-          className="shrink-0"
+          className={cn("shrink-0", props.size === "bar" && "sm:size-9")}
         />
       }
       label={
@@ -178,9 +178,10 @@ export function ComposerSpeechControls(
     props.onCancel,
   );
   if (props.floatingStatus) return <ComposerSpeechButton {...props} />;
+  const pillSize = props.size === "bar" ? "default" : props.size;
   if (heardNothing) {
     return (
-      <VoiceInputPill size={props.size}>
+      <VoiceInputPill size={pillSize}>
         <span role="status" className="px-3 text-sm text-muted-foreground">
           {gt`No speech heard`}
         </span>
@@ -190,7 +191,7 @@ export function ComposerSpeechControls(
   if (props.state.phase === "error") {
     return (
       <VoiceInputErrorPill
-        size={props.size}
+        size={pillSize}
         error={props.state.error}
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}

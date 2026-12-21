@@ -21,10 +21,6 @@ On web and desktop, open **Settings → Backgrounds** to put your own image behi
 - **Center blur** blurs only the column behind messages and the composer.
 - **Show behind the sidebar** turns the whole sidebar into frosted glass over the image. Otherwise, set **Settings → Appearance → Sidebar corner** to **Background** to show the image through the top of the sidebar.
 
-## Composer context
-
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
-
 ## Math
 
 Turn on **Settings → Appearance → Render math** (per device) to render LaTeX in agent replies and Markdown previews on web, desktop, and mobile.

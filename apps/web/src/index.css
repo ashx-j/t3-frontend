@@ -1,6 +1,8 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "./composerLook.css";
+@import "./liveTurn.css";
 /* The terminal surface builds its DOM with utility classes from the shared package. */
 @source "../../../packages/terminal-ghostty/src";
 
@@ -554,28 +556,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Opaque, with no backdrop blur. A blurred popup over the composer left a light strip 3 blur radii
+   outside the popup on Windows whenever a hover repainted it. */
 @utility dropdown-glass {
   --dropdown-glass-surface: var(--popover);
   @supports (color: oklch(from white l c h / 1)) {
     --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
   }
-  background: color-mix(
-    in srgb,
-    var(--dropdown-glass-surface) 18%,
-    color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
-  backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
+  background: var(--dropdown-glass-surface);
   border: 1px solid
     color-mix(
       in srgb,
       color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
       var(--foreground) var(--appearance-contrast-border-boost)
     );
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--dropdown-glass-surface) !important;
-  }
 }
 
 @utility topbar-scroll-fade {

@@ -7,7 +7,7 @@ import {
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -15,10 +15,18 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { PortalContainerContext } from "../ui/portal-container";
-import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import {
+  ComposerPickerOptions,
+  describeComposerEffort,
+  describeModelRowEffort,
+  ModelLevelsMenu,
+  ModelRowSpeedToggle,
+  withReasoningLevel,
+} from "./ComposerModelEffort";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
-// Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
+// Shaped like an agent over ACP: its session mode comes first, and its reasoning id is its own.
 const models: ReadonlyArray<ServerProviderModel> = [
   {
     slug: "fusion",
@@ -70,8 +78,8 @@ function traitsInput(
   onModelOptionsChange: (next: ReadonlyArray<ProviderOptionSelection> | undefined) => void,
 ): TraitsSelectionInput {
   return {
-    provider: ProviderDriverKind.make("acpRegistry"),
-    instanceId: ProviderInstanceId.make("devin"),
+    provider: ProviderDriverKind.make("grok"),
+    instanceId: ProviderInstanceId.make("grok"),
     models,
     model: "fusion",
     modelOptions,
@@ -79,21 +87,27 @@ function traitsInput(
   };
 }
 
-function Column() {
+function Picker() {
   const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+  const [picks, setPicks] = useState(0);
   const traits = traitsInput(options, (next) => setOptions(next ?? []));
   return (
     <>
-      <div data-model-picker-effort>
-        <ComposerEffortColumn traits={traits} />
-      </div>
+      <ModelLevelsMenu traits={traits} onPicked={() => setPicks((count) => count + 1)} />
+      <ComposerPickerOptions
+        traits={traits}
+        runtimeMode="full-access"
+        runtimeModeOptions={[resolveRuntimeModeOption("full-access")]}
+        onRuntimeModeChange={() => {}}
+      />
       <p role="status">{describeComposerEffort(traits, "bars", "sm").suffix}</p>
+      <span data-testid="row">{`${describeModelRowEffort(traits).detail} ${picks}`}</span>
     </>
   );
 }
 
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
-  await using screen = await render(<Column />, { router: false }); // no routes involved
+  await using screen = await render(<Picker />, { router: false }); // no routes involved
   const status = screen.getByRole("status");
   expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
@@ -101,12 +115,14 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
   const levels = screen.getByRole("radiogroup", { name: "Thinking" });
   await expect.element(levels.getByRole("radio")).toHaveLength(3);
   await expect.element(screen.getByRole("radio", { name: "Plan" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "High" }));
+  await expect.element(page.getByTestId("row")).toHaveTextContent("High 1");
 
-  // Up and Down walk from the levels through the option rows without opening their menus.
-  await userEvent.tab();
-  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
-  await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+  // Up and Down walk the option rows without opening their menus.
+  const mode = screen.getByRole("button", { name: "Session Mode: Bypass Permissions" });
   const speed = screen.getByRole("button", { name: "Speed: Standard" });
+  mode.element().focus();
+  await userEvent.keyboard("{ArrowDown}");
   await expect.element(speed).toHaveFocus();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
   await userEvent.keyboard("{ArrowRight}");
@@ -120,7 +136,7 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
     .element(screen.getByRole("switch", { name: "Auto-approve tools" }))
     .toHaveAttribute("aria-checked", "true");
 
-  await userEvent.click(screen.getByRole("button", { name: "Session Mode: Bypass Permissions" }));
+  await userEvent.click(mode);
   await userEvent.click(page.getByRole("menuitemradio", { name: "Plan" }));
   await expect
     .element(screen.getByRole("button", { name: "Session Mode: Plan" }))
@@ -128,7 +144,86 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
 });
 
-it("moves between effort and option rows with arrow keys in a thread pop-out", async () => {
+it("lets a double click's second click pick only the level placed under it", async () => {
+  await using screen = await render(<Picker />, { router: false }); // no routes involved
+  const doubleClickEnd = new MouseEvent("click", { bubbles: true, detail: 2 });
+  screen.getByRole("radio", { name: "Low" }).element().dispatchEvent(doubleClickEnd);
+  await expect.element(page.getByTestId("row")).toHaveTextContent("Medium 0");
+  screen
+    .getByRole("radio", { name: "Medium" })
+    .element()
+    .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+  await expect.element(page.getByTestId("row")).toHaveTextContent("Medium 1");
+});
+
+it("steps a model's bolt through its service tiers, Ultrafast included", async () => {
+  const tiered: ReadonlyArray<ServerProviderModel> = [
+    {
+      slug: "tiered",
+      name: "Tiered",
+      isCustom: false,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          {
+            id: "serviceTier",
+            label: "Service Tier",
+            type: "select",
+            currentValue: "default",
+            options: [
+              { id: "default", label: "Standard", isDefault: true },
+              { id: "priority", label: "Fast" },
+              { id: "ultrafast", label: "Ultrafast" },
+            ],
+          },
+        ],
+      }),
+    },
+  ];
+  function Bolt() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    return (
+      <ModelRowSpeedToggle
+        traits={{
+          provider: ProviderDriverKind.make("codex"),
+          instanceId: ProviderInstanceId.make("codex"),
+          models: tiered,
+          model: "tiered",
+          modelOptions: options,
+          onModelOptionsChange: (next) => setOptions(next ?? []),
+        }}
+      />
+    );
+  }
+  // The bolt sits on a model's row, which picks the model on click.
+  const rowClick = vi.fn();
+  await using screen = await render(
+    <div onClick={rowClick}>
+      <Bolt />
+    </div>,
+    { router: false }, // no routes involved
+  );
+  await userEvent.hover(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
+  await expect.element(page.getByText("Fast mode", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Fast. Switch to Ultrafast" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Ultrafast. Switch to Normal" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }))
+    .toBeInTheDocument();
+  expect(rowClick).not.toHaveBeenCalled();
+});
+
+it("sets a model's reasoning level where the model offers it", () => {
+  const traits = traitsInput([], () => {});
+  expect(describeModelRowEffort(traits).detail).toBe("Medium");
+  const high = withReasoningLevel(traits, "high");
+  expect(describeModelRowEffort(high).detail).toBe("High");
+  expect(high.modelOptions).toContainEqual({ id: "thought_level", value: "high" });
+  // A level the model lacks leaves its own in place.
+  expect(describeModelRowEffort(withReasoningLevel(traits, "max")).detail).toBe("Medium");
+});
+
+it("moves between option rows with arrow keys in a thread pop-out", async () => {
   const popoutWindow = window.open("about:blank", "", "popup,width=480,height=320");
   if (popoutWindow === null) throw new Error("expected pop-out window to open");
   using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
@@ -136,7 +231,7 @@ it("moves between effort and option rows with arrow keys in a thread pop-out", a
     createPortal(
       <OwnerWindowContext value={popoutWindow}>
         <PortalContainerContext value={popoutWindow.document.body}>
-          <Column />
+          <Picker />
         </PortalContainerContext>
       </OwnerWindowContext>,
       popoutWindow.document.body,
@@ -162,9 +257,6 @@ it("moves between effort and option rows with arrow keys in a thread pop-out", a
   await press("ArrowDown");
   expect(popoutWindow.document.activeElement?.textContent).toContain("High");
 
-  await press("ArrowDown");
-  expect(popoutWindow.document.activeElement?.textContent).toContain("Session Mode");
-
   await press("ArrowUp");
-  expect(popoutWindow.document.activeElement?.textContent).toContain("High");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Medium");
 });
