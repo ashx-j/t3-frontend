@@ -268,6 +268,7 @@ function PendingSecretRequestForm(props: {
     <form
       ref={formRef}
       data-v2-item-type={item.type}
+      data-section-card
       className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
       onSubmit={onSubmit}
       autoComplete="off"

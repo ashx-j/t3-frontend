@@ -164,6 +164,7 @@ function ThemeLibraryCard({
             isActive && "bg-accent/30",
           )}
           data-theme-library-card={theme.id}
+          data-section-card
           onClick={onUse}
           style={isActive ? { boxShadow: "inset 0 0 0 1px var(--ring)" } : undefined}
         >
@@ -731,6 +732,7 @@ export function ThemeLibrary({
                   : gt`Use dark mode`
             }
             aria-pressed={isActive}
+            data-section-card
             className={cn(
               // The accent ring marks the picked tile; focus is a neutral ring set inside it with a gap.
               "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
