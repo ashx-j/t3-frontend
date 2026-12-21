@@ -1,0 +1,16 @@
+/* The composer's own look: its elevation, the one-row thread bar, the glow behind send, and the
+   model control under the bar. Imported by index.css. */
+
+:root {
+  --composer-elevation-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 10px 24px -10px rgb(0 0 0 / 22%);
+
+  @variant dark {
+    --composer-elevation-shadow: 0 1px 3px rgb(0 0 0 / 60%), 0 14px 32px -10px rgb(0 0 0 / 95%);
+  }
+}
+
+/* An attached banner draws its own shadow around the composer, so the composer drops this one. */
+[data-slot="composer-shell"]:not(:has([data-composer-banner-surface="attached"]))
+  > [data-slot="composer-host"] {
+  box-shadow: var(--composer-elevation-shadow);
+}
