@@ -13,10 +13,12 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+import { contextMenuSourceOf } from "~/contextMenuSource";
 import { shortcutLabelForCommand } from "~/keybindings";
+import { readLocalApi } from "~/localApi";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
@@ -74,12 +76,14 @@ interface DraftHeroHeadlineProps {
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
+  readonly onOpenProjectSettings: () => void;
 }
 
 export function DraftHeroHeadline({
   draftId,
   activeProjectRef,
   activeProjectTitle,
+  onOpenProjectSettings,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -200,6 +204,7 @@ export function DraftHeroHeadline({
       scratchWorkspaceRootFor={scratchWorkspaceRootFor}
       onSelectProject={selectProject}
       onOpenAddProject={openAddProject}
+      onOpenProjectSettings={onOpenProjectSettings}
     />
   ) : (
     <button
@@ -295,6 +300,7 @@ function DraftHeroProjectPicker({
   scratchWorkspaceRootFor,
   onSelectProject,
   onOpenAddProject,
+  onOpenProjectSettings,
 }: {
   readonly pickableGroups: readonly SidebarProjectSnapshot[];
   readonly activeProjectRef: ScopedProjectRef | null;
@@ -308,6 +314,7 @@ function DraftHeroProjectPicker({
   readonly scratchWorkspaceRootFor: (environmentId: EnvironmentId) => string | null;
   readonly onSelectProject: (project: SidebarProjectPickerEntry["targetProject"]) => void;
   readonly onOpenAddProject: () => void;
+  readonly onOpenProjectSettings: () => void;
 }) {
   const gt = useGT();
   const triggerLabel = isScratchDraft
@@ -386,6 +393,21 @@ function DraftHeroProjectPicker({
     onSelectProject(entry.targetProject);
   };
 
+  const handleTriggerContextMenu = (event: ReactMouseEvent) => {
+    const api = readLocalApi();
+    if (activeProjectRef === null || !api) return;
+    event.preventDefault();
+    void api.contextMenu
+      .show(
+        [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
+        { x: event.clientX, y: event.clientY },
+        contextMenuSourceOf(event),
+      )
+      .then((action) => {
+        if (action === "project-settings") onOpenProjectSettings();
+      });
+  };
+
   const listExtraData = {
     showProjectEnvironments,
     primaryEnvironmentId,
@@ -428,6 +450,7 @@ function DraftHeroProjectPicker({
               // A combobox is named only by attributes, never by the project name inside it.
               aria-label={triggerLabel}
               data-draft-project-trigger=""
+              onContextMenu={handleTriggerContextMenu}
               className="pointer-events-auto min-w-0 max-w-full align-baseline"
             />
           }
