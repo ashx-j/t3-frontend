@@ -158,7 +158,13 @@ export function ThreadDetailsBlocks(props: {
                   inset={group === null ? "section" : "row"}
                   disabled={hiddenWhileDragging.has(block.id)}
                 />
-                <div data-thread-details-block>{props.blocks[block.id]}</div>
+                <div
+                  data-thread-details-block
+                  // One block can hold several cards, such as Lineage and Side chats.
+                  className={group === null ? "flex flex-col gap-2" : undefined}
+                >
+                  {props.blocks[block.id]}
+                </div>
               </div>
             ));
             return (
