@@ -144,10 +144,7 @@ the `prod` stage on every push to `main`; when Alchemy detects changes (or `forc
 `workflow_dispatch`), it deploys the persistent `staging` stage (using the un-gated `relay-staging`
 GitHub environment) and runs `test:live` against it before deploying `prod`. Stable and nightly
 release builds both resolve their static public config from the `production` GitHub environment.
-Labeling a same-repository PR `relay:preview` deploys a `pr-<number>` stage, verifies it with
-`test:live`, and the cleanup workflow tears it down; see
-[`relay-preview.yml`](../../.github/workflows/relay-preview.yml). Developers can deploy personal
-non-production stages locally with any stage name other than `prod`.
+Developers can deploy personal non-production stages locally with any stage name other than `prod`.
 
 The repository must define these Actions variables shared by relay deployments:
 
@@ -165,7 +162,7 @@ The repository must define these Actions secrets shared by relay deployments:
 The `production` GitHub environment must define these Actions variables:
 
 - `ALCHEMY_STATE_ROLE_ARN`, the `production` role from `infra/state-key` (also set on
-  `relay-staging`, `relay-preview` and `relay-preview-cleanup` with their own roles)
+  `relay-staging` with its own role)
 - `RELAY_API_ZONE_NAME`
 - `RELAY_TUNNEL_ZONE_NAME`
 - `RELAY_DOMAIN` if overriding the derived production relay domain
