@@ -24,7 +24,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
-import { SidebarBackgroundCorner, SidebarSky, SidebarSun } from "./SidebarSky";
+import { SidebarBackgroundCorner, SidebarSky } from "./SidebarSky";
 import { useSidebarCorner } from "../../chatBackground/ChatBackdrop";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -124,19 +124,16 @@ function SidebarBrand({ onSky }: { onSky: boolean }) {
 
 function SidebarBrandMark({ onSky }: { onSky: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
-      <SidebarSun />
-      <span className="inline-flex min-w-0 items-baseline gap-1">
-        <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-        <span
-          className={cn(
-            "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-            onSky ? "text-white/70" : "text-muted-foreground",
-          )}
-        >
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-          {"Code"}
-        </span>
+    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+      <span
+        className={cn(
+          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+          onSky ? "text-white/70" : "text-muted-foreground",
+        )}
+      >
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+        {"Code"}
       </span>
     </span>
   );

@@ -1,8 +1,5 @@
 import skyUrl from "~/assets/sky/sidebar-sky.jpg";
-import sunUrl from "~/assets/sky/sun-19.svg";
-import sun2xUrl from "~/assets/sky/sun-19@2x.svg";
 import { ChatBackdropImage } from "~/chatBackground/ChatBackdrop";
-import { cn } from "~/lib/utils";
 
 // Mask stops that start fully opaque at `from`% and ease in and out to clear, so the fade shows no
 // line where it starts or ends.
@@ -45,25 +42,5 @@ export function SidebarBackgroundCorner() {
       </div>
       <div className="absolute inset-0" data-chat-backdrop-surface="veil" />
     </div>
-  );
-}
-
-// Both files cover the same 19 px square: 1 cell per CSS pixel, and 1 cell per screen pixel on 2x.
-// The URLs are quoted because Vite inlines small SVGs as data URLs.
-const SUN_STYLE = {
-  maskImage: `image-set(url("${sunUrl}") 1x, url("${sun2xUrl}") 2x)`,
-  maskSize: "19px 19px",
-  maskRepeat: "no-repeat",
-  maskPosition: "center",
-} as const;
-
-/** The pixel sun, painted in the surrounding text color. */
-export function SidebarSun(props: { readonly className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn("size-[19px] shrink-0 bg-current", props.className)}
-      style={SUN_STYLE}
-    />
   );
 }
