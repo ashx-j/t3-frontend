@@ -227,6 +227,32 @@ function CardMachineIcon(props: { kind: EnvironmentMachineKind }) {
   );
 }
 
+/** The machine's icon, which slides its name out beside it on hover. The name's own width steps instead of easing, so no ellipsis shows mid-slide. */
+function MachineNameReveal(props: { label: string; children: ReactNode }) {
+  return (
+    <span
+      role="img"
+      aria-label={props.label}
+      className="group/machine flex h-4 min-w-3.5 shrink-[0.01] items-center"
+    >
+      {props.children}
+      <span
+        aria-hidden
+        className="grid min-w-0 grid-cols-[0fr] overflow-hidden transition-[grid-template-columns] duration-200 ease-out group-hover/machine:grid-cols-[1fr] group-hover/machine:delay-100 motion-reduce:transition-none"
+      >
+        <span className="min-w-0">
+          <span
+            className="block w-max max-w-0 truncate indent-1.5 transition-[max-width] delay-200 duration-0 group-hover/machine:max-w-40 group-hover/machine:delay-100 motion-reduce:transition-none"
+            dir={textDirection(props.label)}
+          >
+            {props.label}
+          </span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function PendingSyncLabel() {
   return (
     <SharedTooltipTrigger
@@ -1642,19 +1668,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={props.environmentLabel}
-            className="inline-flex shrink-0 items-center"
-          />
-        }
-        side="top"
-        label={props.environmentLabel}
-      >
+      <MachineNameReveal label={props.environmentLabel}>
         {variant === "card" ? <CardMachineIcon kind={props.environmentMachine} /> : environmentIcon}
-      </SharedTooltipTrigger>
+      </MachineNameReveal>
     );
   // A worktree's own icon names its branch too, so icon only keeps it for worktree threads.
   const compactBranch = checkoutThread.worktreePath?.trim() ? (
