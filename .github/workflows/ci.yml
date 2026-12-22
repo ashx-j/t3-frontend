@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and the
+  # native lint runs only for native mobile sources.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to main still run every Linux job. Detection fails
   # open: if the diff cannot be resolved, everything runs.
@@ -667,7 +667,7 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -688,7 +688,11 @@ jobs:
               - --filter=@t3tools/scripts...
 
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        run: |
+          # The Ubuntu image ships Homebrew but leaves it off PATH.
+          brew_bin=/home/linuxbrew/.linuxbrew/bin
+          echo "$brew_bin" >> "$GITHUB_PATH"
+          "$brew_bin/brew" bundle install --file apps/mobile/Brewfile
 
       - name: Lint mobile native sources
         run: vp run lint:mobile
@@ -750,7 +754,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # native lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
