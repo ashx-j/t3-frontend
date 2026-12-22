@@ -2,7 +2,14 @@
 
 My custom frontend for [T3 Code](https://github.com/pingdotgg/t3code), an app for working with coding agents like Claude Code and Codex. This unofficial fork changes the web and desktop UI and works with your existing T3 Code server.
 
-![The Sunset theme with a cloud photo behind a conversation about golden hour, project icons in the sidebar, and a compact composer](./docs/images/sunset.png)
+![The Sunset theme with a cloud background, 2 threads in the Working section, and the thread details panel open](./docs/images/sunset.png)
+
+<details>
+<summary>See the composer glow while a thread is working</summary>
+
+![The coral glow around the stop button brightens and fades as the golden hour thread runs tests. The gallery thread is waiting.](./docs/images/sunset.gif)
+
+</details>
 
 The **Sunset** theme pairs neutral grays with coral accents. You can pick separate photos for light and dark mode, dim the background, or blur just the area behind messages.
 
