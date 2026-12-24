@@ -9,9 +9,12 @@
   }
 }
 
-/* An attached banner draws its own shadow around the composer, so the composer drops this one. */
+/* With a banner or the stash tab attached, the host also wraps that attachment, so the input card
+   under it takes the shadow instead. */
 [data-slot="composer-shell"]:not(:has([data-composer-banner-surface="attached"]))
-  > [data-slot="composer-host"] {
+  > [data-slot="composer-host"],
+[data-slot="composer-shell"]:has([data-composer-banner-surface="attached"])
+  [data-chat-composer-main-surface] {
   box-shadow: var(--composer-elevation-shadow);
 }
 
