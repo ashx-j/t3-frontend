@@ -191,7 +191,7 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { resolveSidebarRowLayout, setSidebarRowTokenForm } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
@@ -1340,6 +1340,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  // Grouped rows leave out the project's name, so the machine's name has room.
+  const groupedRowLayout = setSidebarRowTokenForm(rowLayout, "environment", "wide");
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -4116,7 +4118,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
-                          layout={rowLayout}
+                          layout={outline ? groupedRowLayout : rowLayout}
                           section={section}
                           navigationParent={
                             outline?.id ??

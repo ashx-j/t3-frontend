@@ -1630,6 +1630,32 @@ describe("sidebar thread machine icon", () => {
     await userEvent.hover(card.getByText("Thread 0").first());
     await expect.poll(nameLeft).toBe(restingLeft);
   });
+
+  it("shows the machine's name without hovering on a thread in a group", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...threadShell(activeProject.id, 0), group: { id: "machine-group", name: "Group" } },
+    ]);
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: activeProject.environmentId, label: "Home server" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const name = screen.getByTestId("sidebar-row-outline").getByText("Home server");
+    await expect.element(name).toBeVisible();
+    expect(name.element().getBoundingClientRect().width).toBeGreaterThan(50);
+  });
 });
 
 describe("sidebar thread hover card", () => {
