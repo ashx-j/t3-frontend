@@ -1,6 +1,18 @@
-import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
+import type { ContextMenuItem, ContextMenuOptions, ContextMenuSource } from "@t3tools/contracts";
 import { type M, mSource, msg } from "gt-react";
 
+import {
+  PANEL_MENU_CARET_CLASS,
+  PANEL_MENU_CARET_PATH,
+  PANEL_MENU_CARET_VIEW_BOX,
+  PANEL_MENU_DETAIL_CLASS,
+  PANEL_MENU_ICON_CLASS,
+  PANEL_MENU_POPUP_CLASS,
+  PANEL_MENU_ROW_CLASS,
+  PANEL_MENU_ROW_TONE_CLASS,
+  PANEL_MENU_SEPARATOR_CLASS,
+  PANEL_MENU_WIDTH_CLASS,
+} from "./components/ui/menu-panel-styles";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
 import { focusedThreadPopout } from "./threadPopoutStore";
 
@@ -130,8 +142,8 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
   ],
   ungroup: [
-    { tag: "rect", attrs: { width: "8", height: "6", x: "5", y: "4", rx: "1" } },
-    { tag: "rect", attrs: { width: "8", height: "6", x: "11", y: "14", rx: "1" } },
+    { tag: "rect", attrs: { width: "11", height: "8", x: "2", y: "3", rx: "1.5" } },
+    { tag: "rect", attrs: { width: "11", height: "8", x: "11", y: "13", rx: "1.5" } },
   ],
   "user-plus": [
     { tag: "path", attrs: { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" } },
@@ -179,6 +191,32 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "17", cy: "15", r: "3" } },
     { tag: "path", attrs: { d: "m21 19-1.9-1.9" } },
   ],
+  forward: [
+    { tag: "path", attrs: { d: "m15 17 5-5-5-5" } },
+    { tag: "path", attrs: { d: "M4 18v-2a4 4 0 0 1 4-4h12" } },
+  ],
+  "undo-2": [
+    { tag: "path", attrs: { d: "M9 14 4 9l5-5" } },
+    { tag: "path", attrs: { d: "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" } },
+  ],
+  "alarm-clock-off": [
+    { tag: "path", attrs: { d: "M6.87 6.87a8 8 0 1 0 11.26 11.26" } },
+    { tag: "path", attrs: { d: "M19.9 14.25a8 8 0 0 0-9.15-9.15" } },
+    { tag: "path", attrs: { d: "m22 6-3-3" } },
+    { tag: "path", attrs: { d: "M6.26 18.67 4 21" } },
+    { tag: "path", attrs: { d: "m2 2 20 20" } },
+    { tag: "path", attrs: { d: "M4 4 2 6" } },
+  ],
+  "square-arrow-out-up-right": [
+    { tag: "path", attrs: { d: "M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" } },
+    { tag: "path", attrs: { d: "m21 3-9 9" } },
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+  ],
+  "square-arrow-down-left": [
+    { tag: "rect", attrs: { width: "18", height: "18", x: "3", y: "3", rx: "2" } },
+    { tag: "path", attrs: { d: "m16 8-8 8" } },
+    { tag: "path", attrs: { d: "M16 16H8V8" } },
+  ],
   trash: [
     { tag: "path", attrs: { d: "M3 6h18" } },
     { tag: "path", attrs: { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" } },
@@ -188,7 +226,11 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
   ],
 };
 
-function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSVGElement | null {
+function createIconElement(
+  name: string,
+  tone: "neutral" | "destructive",
+  sizeClass = "size-4.5 shrink-0 sm:size-4",
+): SVGSVGElement | null {
   const paths = ICON_PATHS[name];
   if (!paths || typeof document.createElementNS !== "function") {
     return null;
@@ -204,9 +246,7 @@ function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSV
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute(
     "class",
-    tone === "destructive"
-      ? "size-4.5 shrink-0 sm:size-4"
-      : "size-4.5 shrink-0 text-muted-foreground sm:size-4",
+    tone === "destructive" ? sizeClass : `${sizeClass} text-muted-foreground`,
   );
   for (const node of paths) {
     const child = document.createElementNS(SVG_NS, node.tag);
@@ -215,6 +255,17 @@ function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSV
     }
     svg.appendChild(child);
   }
+  return svg;
+}
+
+function createPanelCaret(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", PANEL_MENU_CARET_VIEW_BOX);
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("class", PANEL_MENU_CARET_CLASS);
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", PANEL_MENU_CARET_PATH);
+  svg.appendChild(path);
   return svg;
 }
 
@@ -280,9 +331,12 @@ export function showContextMenuFallback<T extends string>(
   position?: { x: number; y: number },
   source?: ContextMenuSource,
   m: M = mSource,
-  minWidth?: number,
+  look: ContextMenuOptions["look"] = "default",
 ): Promise<T | null> {
   dismissContextMenu();
+  const isPanel = look === "panel";
+  // A panel submenu leaves a gap, and its first row lines up with the row that opens it.
+  const submenuOffset = isPanel ? { x: 8, y: -4 } : { x: 4, y: 0 };
   return new Promise<T | null>((resolve) => {
     // A thread pop-out's chat runs in this page, so the globals name the main window.
     const popout = focusedThreadPopout();
@@ -462,8 +516,9 @@ export function showContextMenuFallback<T extends string>(
         "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none [-webkit-app-region:no-drag]";
       menu.style.cssText =
         "position:fixed;z-index:10000;min-width:8rem;max-width:min(24rem, calc(100vw - 0.5rem));overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
-      if (level === 0 && minWidth !== undefined) {
-        menu.style.minWidth = `min(${minWidth}px, calc(100vw - 0.5rem))`;
+      if (isPanel) {
+        menu.className = `fixed z-[10000] max-w-[min(20rem,calc(100vw-0.5rem))] ${PANEL_MENU_POPUP_CLASS} ${PANEL_MENU_WIDTH_CLASS[level > 0 ? "submenu" : "root"]}`;
+        menu.style.cssText = "";
       }
       menu.style.left = `${preferredLeft}px`;
       menu.style.top = `${preferredTop}px`;
@@ -490,6 +545,10 @@ export function showContextMenuFallback<T extends string>(
           separator.className = "mx-2 my-1 h-px bg-border";
           separator.style.cssText =
             "height:1px;margin:0.25rem 0.5rem;background:var(--contrast-border);";
+          if (isPanel) {
+            separator.className = PANEL_MENU_SEPARATOR_CLASS;
+            separator.style.cssText = "";
+          }
           separator.dataset.contextMenuSeparator = "true";
           separator.setAttribute("role", "separator");
           inner.appendChild(separator);
@@ -532,6 +591,11 @@ export function showContextMenuFallback<T extends string>(
           button.style.pointerEvents = "none";
         }
 
+        if (isPanel) {
+          button.className = `${PANEL_MENU_ROW_CLASS} ${PANEL_MENU_ROW_TONE_CLASS[isLeafDestructive ? "destructive" : "default"]}`;
+          button.style.cssText = "";
+        }
+
         if (typeof item.checked === "boolean") {
           button.setAttribute("role", "menuitemradio");
           button.setAttribute("aria-checked", item.checked ? "true" : "false");
@@ -552,14 +616,18 @@ export function showContextMenuFallback<T extends string>(
           image.className = "size-4.5 shrink-0 sm:size-4";
           button.appendChild(image);
         } else if (typeof item.icon === "string") {
-          const icon = createIconElement(item.icon, isLeafDestructive ? "destructive" : "neutral");
+          const icon = createIconElement(
+            item.icon,
+            isLeafDestructive ? "destructive" : "neutral",
+            isPanel ? PANEL_MENU_ICON_CLASS : undefined,
+          );
           if (icon) {
             button.appendChild(icon);
           }
         }
 
         const label = document.createElement("span");
-        label.className = "min-w-0 flex-1 truncate";
+        label.className = isPanel ? "min-w-0 flex-1 truncate py-1" : "min-w-0 flex-1 truncate";
         label.textContent = item.label;
         button.appendChild(label);
 
@@ -570,6 +638,10 @@ export function showContextMenuFallback<T extends string>(
           detail.className = "ms-auto shrink-0 ps-4 text-muted-foreground text-xs";
           detail.style.cssText =
             "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--contrast-muted-foreground);font-size:0.75rem;";
+          if (isPanel) {
+            detail.className = PANEL_MENU_DETAIL_CLASS;
+            detail.style.cssText = "";
+          }
           detail.textContent = item.detail;
           button.appendChild(detail);
         }
@@ -577,12 +649,16 @@ export function showContextMenuFallback<T extends string>(
         if (hasChildren) {
           button.setAttribute("aria-haspopup", "menu");
           button.setAttribute("aria-expanded", "false");
-          const chevron = createIconElement("chevron-right", "neutral");
+          const chevron = isPanel
+            ? createPanelCaret()
+            : createIconElement("chevron-right", "neutral");
           if (chevron) {
-            chevron.setAttribute(
-              "class",
-              "-me-0.5 ms-auto size-4.5 shrink-0 text-muted-foreground opacity-80 sm:size-4",
-            );
+            if (!isPanel) {
+              chevron.setAttribute(
+                "class",
+                "-me-0.5 ms-auto size-4.5 shrink-0 text-muted-foreground opacity-80 sm:size-4",
+              );
+            }
             chevron.setAttribute("aria-hidden", "true");
             chevron.dataset.contextMenuChevron = "true";
             button.appendChild(chevron);
@@ -593,6 +669,7 @@ export function showContextMenuFallback<T extends string>(
           let isHovered = false;
           let isFocused = false;
           const updateHighlight = () => {
+            if (isPanel) return;
             const isHighlighted = isHovered || isFocused;
             button.style.background = isHighlighted
               ? isLeafDestructive
@@ -610,8 +687,8 @@ export function showContextMenuFallback<T extends string>(
           const openSubmenu = (focusFirstItem = false) => {
             if (submenuTriggerStack[level + 1] !== button || !menuStack[level + 1]) {
               const rect = button.getBoundingClientRect();
-              const nextLeft = rect.right + 4;
-              const nextTop = rect.top;
+              const nextLeft = rect.right + submenuOffset.x;
+              const nextTop = rect.top + submenuOffset.y;
               openMenu(item.children!, nextLeft, nextTop, level + 1, button);
               button.setAttribute("aria-expanded", "true");
             }
@@ -771,7 +848,7 @@ export function showContextMenuFallback<T extends string>(
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
         menu.style.width = "max-content";
         const { width } = menu.getBoundingClientRect();
-        const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
+        const roomLeft = parentTrigger.getBoundingClientRect().left - submenuOffset.x;
         const roomRight = view.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
         clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop, view);

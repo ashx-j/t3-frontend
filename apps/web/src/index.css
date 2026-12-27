@@ -572,6 +572,24 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     );
 }
 
+/* The thread menu is edged by a hairline of its own text colour, so it reads on any theme. */
+:root {
+  --panel-menu-surface: var(--popover);
+  --panel-menu-highlight: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
+  --panel-menu-divider: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
+  --panel-menu-shadow:
+    0 0 0 1px color-mix(in srgb, var(--contrast-foreground) 9%, transparent),
+    0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px -6px rgb(0 0 0 / 16%);
+
+  @variant dark {
+    --panel-menu-highlight: color-mix(in srgb, var(--contrast-foreground) 9%, transparent);
+    --panel-menu-divider: color-mix(in srgb, var(--contrast-foreground) 9%, transparent);
+    --panel-menu-shadow:
+      0 0 0 1px color-mix(in srgb, var(--contrast-foreground) 7%, transparent),
+      0 2px 4px rgb(0 0 0 / 24%), 0 10px 28px -6px rgb(0 0 0 / 56%);
+  }
+}
+
 @utility topbar-scroll-fade {
   -webkit-mask-image:
     linear-gradient(

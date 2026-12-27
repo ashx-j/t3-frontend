@@ -485,6 +485,7 @@ export function SidebarThreadGroup(props: {
           </MenuTrigger>
         </span>
         <MenuPopup
+          look="panel"
           align={menuPoint ? "start" : "end"}
           {...(menuPoint
             ? {
@@ -533,10 +534,6 @@ export function SidebarThreadGroup(props: {
               {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
             </MenuItem>
           ) : null}
-          <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
-            {settled ? <Undo2Icon /> : <CircleCheckIcon />}
-            {settled ? <T>Reopen group</T> : <T>Settle group</T>}
-          </MenuItem>
           {snoozed ? (
             <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
               <AlarmClockOffIcon />
@@ -583,13 +580,18 @@ export function SidebarThreadGroup(props: {
               </MenuSubPopup>
             </MenuSub>
           )}
+          <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
+            {settled ? <Undo2Icon /> : <CircleCheckIcon />}
+            {settled ? <T>Reopen group</T> : <T>Settle group</T>}
+          </MenuItem>
           <MenuSeparator />
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
             <PencilIcon />
             <T>Edit group</T>
           </MenuItem>
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("dissolve")}>
-            <UngroupIcon />
+            {/* Cropped to its shape, because lucide draws it smaller than the icons around it. */}
+            <UngroupIcon viewBox="3 3 18 18" strokeWidth={1.5} />
             <T>Ungroup threads</T>
           </MenuItem>
         </MenuPopup>

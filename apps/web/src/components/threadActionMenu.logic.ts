@@ -150,7 +150,7 @@ export interface ThreadActionMenuState {
  */
 export type SidebarThreadMenuState = Omit<
   ThreadActionMenuState,
-  "canFind" | "autoSettleEnabled" | "groups" | "supports"
+  "canFind" | "autoSettleEnabled" | "groups" | "shortcutLabel" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
@@ -335,7 +335,8 @@ function submenuOrSingle(
   item: ContextMenuItem<ThreadActionMenuId>,
   children: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (children.length <= 1) return children;
+  const { icon } = item;
+  if (children.length <= 1) return children.map((child) => (icon ? { ...child, icon } : child));
   return [{ ...item, children }];
 }
 
@@ -365,7 +366,7 @@ function lockForReadOnly(
 }
 
 /**
- * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
+ * The sidebar row menu, in four groups (status, edit and organize, transfer and copy,
  * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
  * header and command palette, and project settings and filters stay in the project controls.
  */
@@ -379,9 +380,14 @@ export function buildSidebarThreadMenuItems(
           state.isPinned
             ? {
                 id: "unpin" as const,
+                icon: "pin-off",
                 label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
               }
-            : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
+            : {
+                id: "pin" as const,
+                icon: "pin",
+                label: resolve(msg({ context: "verb, pin the thread" })`Pin`),
+              },
         ]
       : []),
     ...(state.supports.snooze
@@ -389,10 +395,12 @@ export function buildSidebarThreadMenuItems(
           state.isSnoozed
             ? {
                 id: "unsnooze" as const,
+                icon: "alarm-clock-off",
                 label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
               }
             : {
                 id: "snooze" as const,
+                icon: "clock",
                 label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
                 disabled: !state.canSnoozeNow,
                 children: snoozeChildren(state.snoozePresets, resolve),
@@ -404,16 +412,24 @@ export function buildSidebarThreadMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
+                icon: "undo-2",
                 label: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
               }
             : {
                 id: "settle" as const,
+                icon: "circle-check",
                 label: resolve(msg({ context: "verb, settle the thread" })`Settle`),
               },
         ]
       : []),
     ...(state.hasCompletedRun && !state.isRunning
-      ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
+      ? [
+          {
+            id: "mark-unread" as const,
+            icon: "mail-open",
+            label: resolve(msg("Mark unread")),
+          },
+        ]
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
@@ -452,7 +468,7 @@ export function buildSidebarThreadMenuItems(
       ? [
           {
             id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
+            label: resolve(msg("Continue elsewhere…")),
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
           },
@@ -462,11 +478,12 @@ export function buildSidebarThreadMenuItems(
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
       : []),
   ];
-  const groupedItems = joinMenuGroups([
+  const items = joinMenuGroups([
     status,
     [
       {
         id: "rename",
+        icon: "pencil",
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
@@ -474,6 +491,7 @@ export function buildSidebarThreadMenuItems(
         ? [
             {
               id: "regenerate-title" as const,
+              icon: "refresh-cw",
               label: state.isRegeneratingTitle
                 ? resolve(msg("Regenerating…"))
                 : resolve(msg("Regenerate title")),
@@ -484,6 +502,7 @@ export function buildSidebarThreadMenuItems(
       ...submenuOrSingle(
         {
           id: "organize",
+          icon: "list-tree",
           label: resolve(msg({ context: "submenu, organize the thread" })`Organize`),
         },
         organize,
@@ -494,6 +513,7 @@ export function buildSidebarThreadMenuItems(
         ? [
             {
               id: "popout" as const,
+              icon: state.isPoppedOut ? "square-arrow-down-left" : "square-arrow-out-up-right",
               label: state.isPoppedOut
                 ? resolve(msg("Return to main window"))
                 : resolve(msg("Pop out into window")),
@@ -503,25 +523,34 @@ export function buildSidebarThreadMenuItems(
       ...submenuOrSingle(
         {
           id: "hand-off",
+          icon: "forward",
           label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
         },
         handOff,
       ),
-      { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
-        label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
-        children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
+        icon: "copy",
+        label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
+        children: [
+          {
+            id: "copy-thread",
+            label: resolve(msg({ context: "copy the link to the thread" })`Link`),
+          },
+          ...copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
+        ],
       },
     ],
     [
       {
         id: "archive",
+        icon: "archive",
         label: resolve(msg({ context: "verb, archive the thread" })`Archive`),
         disabled: state.isRunning,
       },
       {
         id: "delete",
+        icon: "trash",
         label: state.confirmsDelete
           ? resolve(msg({ context: "verb, delete the thread" })`Delete…`)
           : resolve(msg({ context: "verb, delete the thread" })`Delete`),
@@ -529,7 +558,6 @@ export function buildSidebarThreadMenuItems(
       },
     ],
   ]);
-  const items = withShortcutDetails(groupedItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
 
