@@ -37,6 +37,11 @@ export interface ContextMenuItem<T extends string = string> {
   children?: readonly ContextMenuItem<T>[];
 }
 
+/** `panel` is drawn in the app on every platform, because native menus cannot be styled. */
+export interface ContextMenuOptions {
+  readonly look?: "default" | "panel";
+}
+
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
   | { readonly state: "up" };
@@ -1495,7 +1500,7 @@ export interface LocalApi {
       items: readonly ContextMenuItem<T>[],
       position?: { x: number; y: number },
       source?: ContextMenuSource,
-      options?: { minWidth: number },
+      options?: ContextMenuOptions,
     ) => Promise<T | null>;
     close: () => Promise<void>;
   };

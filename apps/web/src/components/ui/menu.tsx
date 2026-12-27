@@ -1,14 +1,32 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { createContext, use } from "react";
 import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 import { buttonVariants } from "./button";
 import { renderClosingPositioner } from "./closing-positioner";
 import { Input, type InputProps } from "./input";
+import {
+  PANEL_MENU_CARET_CLASS,
+  PANEL_MENU_CARET_PATH,
+  PANEL_MENU_CARET_VIEW_BOX,
+  PANEL_MENU_DETAIL_CLASS,
+  PANEL_MENU_POPUP_CLASS,
+  PANEL_MENU_ROW_CLASS,
+  PANEL_MENU_ROW_TONE_CLASS,
+  PANEL_MENU_SEPARATOR_CLASS,
+  PANEL_MENU_WIDTH_CLASS,
+} from "./menu-panel-styles";
 import { Spinner } from "./spinner";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 import { usePortalContainer } from "./portal-container";
+
+/** Set by a `MenuPopup`'s `look`, so its rows and submenus follow it. */
+const MenuLookContext = createContext<"default" | "panel">("default");
+
+const PANEL_ROW_ICONS_CLASS =
+  "[&>svg]:pointer-events-none [&>svg:not([data-menu-caret])]:size-3.5 [&>svg:not([data-menu-caret])]:shrink-0 pointer-coarse:[&>svg:not([data-menu-caret])]:size-4.5";
 
 function Menu<Payload>(props: MenuPrimitive.Root.Props<Payload>) {
   const actionsRef = usePopupActionsRef(props.actionsRef);
@@ -38,6 +56,7 @@ function MenuPopup({
   anchor,
   keepMounted = false,
   width = "default",
+  look: ownLook,
   ...props
 }: MenuPrimitive.Popup.Props & {
   align?: MenuPrimitive.Positioner.Props["align"];
@@ -48,7 +67,11 @@ function MenuPopup({
   anchor?: MenuPrimitive.Positioner.Props["anchor"];
   keepMounted?: boolean;
   width?: "default" | "content";
+  /** `panel` is the compact look the sidebar's thread menus share. Submenus inherit it. */
+  look?: "default" | "panel";
 }) {
+  const inheritedLook = use(MenuLookContext);
+  const look = ownLook ?? inheritedLook;
   return (
     <MenuPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
       {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
@@ -66,18 +89,27 @@ function MenuPopup({
       >
         <MenuPrimitive.Popup
           className={cn(
-            "dropdown-glass relative flex origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none focus:outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
+            "relative flex origin-(--transform-origin) outline-none focus:outline-none",
+            look === "panel"
+              ? PANEL_MENU_POPUP_CLASS
+              : "dropdown-glass rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
             // Electron drag hit-testing ignores z-index; opt portaled menus out to keep overlapping rows
             // hoverable.
             "[-webkit-app-region:no-drag]",
             "max-w-[calc(100vw-2rem)]",
-            width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]",
+            width === "content"
+              ? "w-max min-w-0"
+              : look === "panel"
+                ? PANEL_MENU_WIDTH_CLASS.root
+                : "min-w-[min(10rem,calc(100vw-2rem))]",
             className,
           )}
           data-slot="menu-popup"
           {...props}
         >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">
+            <MenuLookContext value={look}>{children}</MenuLookContext>
+          </div>
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
@@ -150,10 +182,18 @@ function MenuItem({
   density?: "default" | "touch";
   variant?: "default" | "destructive" | "ghost";
 }) {
+  const look = use(MenuLookContext);
   return (
     <MenuPrimitive.Item
       className={cn(
-        "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
+        look === "panel"
+          ? [
+              PANEL_MENU_ROW_CLASS,
+              PANEL_MENU_ROW_TONE_CLASS[variant === "destructive" ? "destructive" : "default"],
+              PANEL_ROW_ICONS_CLASS,
+              variant !== "destructive" && "[&>svg]:text-muted-foreground",
+            ]
+          : "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
         variant === "ghost" &&
           buttonVariants({
             variant: "ghost",
@@ -322,9 +362,15 @@ function MenuGroupLabel({
 }
 
 function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
+  const look = use(MenuLookContext);
   return (
     <MenuPrimitive.Separator
-      className={cn("mx-2 my-1 h-px bg-border forced-colors:bg-[GrayText]", className)}
+      className={cn(
+        look === "panel"
+          ? PANEL_MENU_SEPARATOR_CLASS
+          : "mx-2 my-1 h-px bg-border forced-colors:bg-[GrayText]",
+        className,
+      )}
       data-slot="menu-separator"
       {...props}
     />
@@ -347,9 +393,15 @@ function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
 // Trailing value on a menu row, such as the time a snooze preset wakes at.
 // Reads as text at the row's size; MenuShortcut is only for key chords.
 function MenuItemDetail({ className, ...props }: React.ComponentProps<"span">) {
+  const look = use(MenuLookContext);
   return (
     <span
-      className={cn("ms-auto shrink-0 ps-4 text-secondary-label tabular-nums", className)}
+      className={cn(
+        look === "panel"
+          ? PANEL_MENU_DETAIL_CLASS
+          : "ms-auto shrink-0 ps-4 text-secondary-label tabular-nums",
+        className,
+      )}
       data-slot="menu-item-detail"
       {...props}
     />
@@ -370,11 +422,19 @@ function MenuSubTrigger({
   inset?: boolean;
   density?: "default" | "touch";
 }) {
+  const look = use(MenuLookContext);
   return (
     <MenuPrimitive.SubmenuTrigger
       className={cn(
-        // Exclude the last SVG so leading-icon margin rules cannot remove the chevron's ms-auto alignment.
-        "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
+        look === "panel"
+          ? [
+              PANEL_MENU_ROW_CLASS,
+              PANEL_MENU_ROW_TONE_CLASS.default,
+              PANEL_ROW_ICONS_CLASS,
+              "[&>svg:not([data-menu-caret])]:text-muted-foreground",
+            ]
+          : // Exclude the last SVG so leading-icon margin rules cannot remove the chevron's ms-auto alignment.
+            "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
         density === "touch" && "min-h-10 sm:min-h-10",
         className,
         forcedColorsHighlightClassName,
@@ -386,14 +446,26 @@ function MenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="-me-0.5 ms-auto opacity-80" />
+      {look === "panel" ? (
+        <svg
+          aria-hidden="true"
+          data-menu-caret
+          className={PANEL_MENU_CARET_CLASS}
+          viewBox={PANEL_MENU_CARET_VIEW_BOX}
+          fill="currentColor"
+        >
+          <path d={PANEL_MENU_CARET_PATH} />
+        </svg>
+      ) : (
+        <ChevronRightIcon className="-me-0.5 ms-auto opacity-80" />
+      )}
     </MenuPrimitive.SubmenuTrigger>
   );
 }
 
 function MenuSubPopup({
   className,
-  sideOffset = 0,
+  sideOffset,
   alignOffset,
   align = "start",
   ...props
@@ -402,16 +474,18 @@ function MenuSubPopup({
   sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
   alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
 }) {
-  const defaultAlignOffset = align !== "center" ? -5 : undefined;
+  const isPanel = use(MenuLookContext) === "panel";
+  // Lines the first row up with its trigger: the popup's padding, plus the default look's border.
+  const defaultAlignOffset = align !== "center" ? (isPanel ? -4 : -5) : undefined;
 
   return (
     <MenuPopup
       align={align}
       alignOffset={alignOffset ?? defaultAlignOffset}
-      className={className}
+      className={isPanel ? cn(PANEL_MENU_WIDTH_CLASS.submenu, className) : className}
       data-slot="menu-sub-content"
       side="inline-end"
-      sideOffset={sideOffset}
+      sideOffset={sideOffset ?? (isPanel ? 8 : 0)}
       {...props}
     />
   );

@@ -1,6 +1,7 @@
 import type {
   ConfirmDialogOptions,
   ContextMenuItem,
+  ContextMenuOptions,
   ContextMenuSource,
   LocalApi,
 } from "@t3tools/contracts";
@@ -63,13 +64,17 @@ export function createLocalApi(): LocalApi {
         items: readonly ContextMenuItem<T>[],
         position?: { x: number; y: number },
         source?: ContextMenuSource,
-        options?: { minWidth: number },
+        options?: ContextMenuOptions,
       ): Promise<T | null> => {
         const m = await getMessages();
-        if (window.desktopBridge && window.desktopBridge.getClientPlatform() !== "darwin") {
+        if (
+          options?.look !== "panel" &&
+          window.desktopBridge &&
+          window.desktopBridge.getClientPlatform() !== "darwin"
+        ) {
           return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position, source, m, options?.minWidth);
+        return showContextMenuFallback(items, position, source, m, options?.look);
       },
       close: async () => {
         dismissContextMenu();

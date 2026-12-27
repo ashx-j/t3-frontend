@@ -3060,13 +3060,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           joinMenuGroups([
             [
               ...(unpinMenuItem
-                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
+                ? [
+                    {
+                      ...unpinMenuItem,
+                      icon: "pin-off",
+                      disabled: !canOperateThreads(pinnedSelectedThreads),
+                    },
+                  ]
                 : []),
               ...(canSnoozeSelection
                 ? [
                     {
                       id: "snooze",
                       label: gt`Snooze (${{ count }})`,
+                      icon: "clock",
                       disabled: !canOperateThreads(selectedThreads, true),
                       children: [
                         ...snoozePresets.map((preset) => ({
@@ -3088,6 +3095,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 id: "settle",
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
+                icon: "circle-check",
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
               ...(markUnreadThreads.length > 0
@@ -3095,6 +3103,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {
                       id: "mark-unread",
                       label: gt`Mark unread (${{ count: markUnreadThreads.length }})`,
+                      icon: "mail-open",
                     },
                   ]
                 : []),
@@ -3104,6 +3113,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? [
                     {
                       ...titleRegenerationMenuItem,
+                      icon: "refresh-cw",
                       disabled:
                         titleRegenerationMenuItem.disabled ||
                         !canOperateThreads(regeneratableTitleThreads),
@@ -3125,6 +3135,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 id: "delete",
                 label: gt`Delete (${{ count }})`,
+                icon: "trash",
                 destructive: true,
                 disabled: !canOperateThreads(selectedThreads),
               },
@@ -3132,6 +3143,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ]),
           position,
           source,
+          { look: "panel" },
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
@@ -3415,9 +3427,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
                 isPoppedOut: wasPoppedOut,
-                ...(threadKey === routeThreadKey
-                  ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
-                  : {}),
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
@@ -3431,7 +3440,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
             position,
             source,
-            { minWidth: 176 },
+            { look: "panel" },
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
