@@ -174,15 +174,23 @@ export function useMachineSleepBanner(
 }
 
 /** What a thread's row says while its machine sleeps or wakes. */
-export function useMachineSleepLabel(environmentId: EnvironmentId): string | null {
+export function useMachineSleepLabel(
+  environmentId: EnvironmentId,
+): { readonly label: string; readonly waking: boolean } | null {
   const gt = useGT();
   const power = useAtomValue(environmentPresentations.connectionAtom(environmentId), (connection) =>
     connection?.phase === "connected" ? undefined : connection?.sleep?.power,
   );
   if (power === "asleep" || power === "stopping" || power === "failed") {
-    return gt({ context: "thread status: its machine sleeps" })`Asleep`;
+    return {
+      label: gt({ context: "thread status: its machine sleeps" })`Asleep`,
+      waking: false,
+    };
   }
   return power === "waking" || power === "starting"
-    ? gt({ context: "thread status: its machine is starting again" })`Waking`
+    ? {
+        label: gt({ context: "thread status: its machine is starting again" })`Waking`,
+        waking: true,
+      }
     : null;
 }

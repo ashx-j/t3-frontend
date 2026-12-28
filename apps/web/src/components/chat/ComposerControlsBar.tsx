@@ -11,6 +11,7 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
+import { newThreadHomeRef } from "@t3tools/client-runtime/boat/thread-machines";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -22,6 +23,7 @@ import { resolveComposerTraitsInput, resolveModelRowTraitsInput } from "./compos
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useProjects } from "../../state/entities";
 import {
   ComposerPickerOptions,
   ComposerUltracodeToggle,
@@ -205,8 +207,12 @@ export function ComposerControlsBar(props: {
     (store) => store.stickyOptionsByModelByProvider,
   );
   const rememberModelOptions = useComposerDraftStore((store) => store.rememberModelOptions);
-  const project = props.projectId === null ? null : { environmentId, id: props.projectId };
-  const projectEffortLevels = useProjectEffortLevels(project);
+  const projects = useProjects();
+  const projectRef =
+    props.projectId === null ? null : { environmentId, projectId: props.projectId };
+  // A cloud thread's project is a copy on its own machine, so its levels belong to the user's project.
+  const effortProject = projectRef && (newThreadHomeRef(projectRef, projects) ?? projectRef);
+  const projectEffortLevels = useProjectEffortLevels(effortProject);
   /**
    * A model row's effort: the selected model's own. Another model would run at the level it last
    * got in this project, or at High in a project where it has none. A change to another model's
@@ -332,8 +338,13 @@ export function ComposerControlsBar(props: {
                 <ModelLevelsMenu
                   traits={traits}
                   onPicked={(level) => {
-                    if (level !== null && project) {
-                      rememberProjectEffortLevel(project, model.instanceId, model.slug, level);
+                    if (level !== null && effortProject) {
+                      rememberProjectEffortLevel(
+                        effortProject,
+                        model.instanceId,
+                        model.slug,
+                        level,
+                      );
                     }
                     close();
                   }}

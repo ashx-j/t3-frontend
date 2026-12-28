@@ -908,12 +908,12 @@ export function resolveSidebarThreadStatus(
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
-  sleepLabel: string | null = null,
+  sleep: ReturnType<typeof useMachineSleepLabel> = null,
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const awakeStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   // Nothing runs on a machine that sleeps, whatever its thread last reported.
-  const status = sleepLabel !== null && BUSY_STATUSES.has(awakeStatus) ? "ready" : awakeStatus;
+  const status = sleep !== null && BUSY_STATUSES.has(awakeStatus) ? "ready" : awakeStatus;
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const isWoke =
@@ -938,9 +938,11 @@ export function resolveSidebarThreadStatus(
           woke: isWoke,
           unread: isUnread,
         }) ??
-        (sleepLabel === null
+        (sleep === null
           ? null
-          : { label: sleepLabel, icon: "asleep" as const, className: "text-muted-foreground" }));
+          : sleep.waking
+            ? { label: sleep.label, icon: "working" as const, className: "text-info-foreground" }
+            : { label: sleep.label, icon: "asleep" as const, className: "text-muted-foreground" }));
   return { status, topStatus, isWoke, isUnread };
 }
 
