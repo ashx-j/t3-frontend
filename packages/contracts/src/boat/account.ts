@@ -37,9 +37,9 @@ export const BoatAccount = Schema.Struct({
       Schema.Struct({ kind: Schema.Literal("unlimited") }),
     ]),
   ),
-  /** Included compute in hours of a `default` VM; a `small` one uses half. Null when unlimited. */
+  /** The VM time that the plan or the trial includes, at Boat's prices. Null when unlimited. */
   compute: Schema.NullOr(
-    Schema.Struct({ totalHours: Schema.Number, remainingHours: Schema.Number }),
+    Schema.Struct({ totalDollars: Schema.Number, remainingDollars: Schema.Number }),
   ),
   sandboxes: Schema.Struct({ running: Schema.Number, limit: Schema.Number }),
   canStart: Schema.Boolean,

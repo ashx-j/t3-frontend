@@ -361,8 +361,8 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
           {
             sourceId: "box-template",
             environment: "base",
-            idempotencyKey: "vm-1",
-            size: "small",
+            idempotencyKey: "vm-1:default",
+            size: "default",
             ttlSeconds: 3600,
             labels: {
               t3boat: "dev",
@@ -391,7 +391,7 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
   it.effect("tries again on the same VM after a failure, while another VM hangs", () => {
     const { sandboxes, layer } = fakeBoat({
       onServerStart: (sandbox, starts) => {
-        if (sandbox.fork.idempotencyKey === "vm-hangs") return;
+        if (sandbox.fork.idempotencyKey === "vm-hangs:default") return;
         sandbox.serving = true;
         sandbox.record =
           starts === 1 ? { phase: "failed", reason: "GitHub refused." } : { phase: "ready" };

@@ -241,6 +241,11 @@ const BoatLimits = Schema.Struct({
   unlimited: nullable(Schema.Boolean),
   sandboxPlanKey: nullable(Schema.String),
   sandboxPlanDollars: nullable(Schema.Number),
+  /** How many seconds of a `default` VM a dollar buys. */
+  creditSecondsPerDollar: Schema.Number.check(Schema.isGreaterThan(0)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(100_000)),
+  ),
+  /** In hours of a `default` VM, whatever size the account uses. */
   planIncluded: nullable(
     Schema.Struct({ vmHours: Schema.Number, vmHoursRemaining: Schema.Number }),
   ),

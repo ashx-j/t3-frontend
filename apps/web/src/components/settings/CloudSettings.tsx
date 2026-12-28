@@ -32,6 +32,7 @@ import { ExternalLinkIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { AgentFilesSettings } from "../../boat/AgentFilesSettings";
+import { MachineSizeRow } from "../../boat/MachineSize";
 import { FailedSetupCommand, SetupCommandsRow, useSetupCommands } from "../../boat/SetupCommands";
 import { boatEnvironment, refreshBoatAccount } from "../../state/boat";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -81,6 +82,7 @@ export function CloudSettingsPanel() {
     <SettingsPageContainer
       searchTargetFallbacks={{
         "cloud-threads": hasKey ? undefined : "boat-account",
+        "cloud-machine-size": hasKey ? undefined : "boat-account",
         "cloud-setup-commands": hasKey ? undefined : "boat-account",
         "cloud-agent-files":
           template?.status === "ready" ? undefined : hasKey ? "cloud-threads" : "boat-account",
@@ -128,6 +130,7 @@ function CloudThreadsRows({ environment }: { readonly environment: EnvironmentPr
   return (
     <>
       <CloudThreadsRow environmentId={environment.environmentId} saveCommands={commands.save} />
+      <MachineSizeRow environment={environment} />
       <SetupCommandsRow commands={commands} />
     </>
   );
@@ -487,117 +490,124 @@ function BoatKeyRow({
   };
 
   return (
-    <SettingsRow
-      serverScoped
-      managedPaths={BOAT_KEY_PATHS}
-      managed={lacksPermission}
-      title={editing ? <label htmlFor={inputId}>{gt`API key`}</label> : gt`API key`}
-      status={
-        error !== null ? (
-          <span role="alert" className="text-destructive">
-            {error}
-          </span>
-        ) : (
-          (invalidDraft ?? lacksPermission)
-        )
-      }
-      control={
-        editing ? (
-          <form
-            className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-96"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            {sources.length > 0 ? (
-              <SecretSourceSelect
-                value={sourceId}
-                sources={sources}
-                label={gt`${{ company: "Boat" }} API key`}
-                disabled={busy}
-                onValueChange={(next) => {
-                  setSourceId(next);
-                  setDraft("");
-                  setError(null);
-                }}
-              />
-            ) : null}
-            <div className="min-w-0 flex-1">
-              {source !== null ? (
-                <Input
-                  key={source.id}
-                  id={inputId}
-                  size="sm"
-                  placeholder={source.referencePlaceholder}
-                  value={draft}
+    <>
+      <SettingsRow
+        serverScoped
+        managedPaths={BOAT_KEY_PATHS}
+        managed={lacksPermission}
+        title={editing ? <label htmlFor={inputId}>{gt`API key`}</label> : gt`API key`}
+        status={
+          error !== null ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : (
+            (invalidDraft ?? lacksPermission)
+          )
+        }
+        control={
+          editing ? (
+            <form
+              className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-96"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
+              {sources.length > 0 ? (
+                <SecretSourceSelect
+                  value={sourceId}
+                  sources={sources}
+                  label={gt`${{ company: "Boat" }} API key`}
                   disabled={busy}
-                  autoFocus={replacing}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
+                  onValueChange={(next) => {
+                    setSourceId(next);
+                    setDraft("");
                     setError(null);
                   }}
                 />
-              ) : (
-                <SecretInput
-                  id={inputId}
+              ) : null}
+              <div className="min-w-0 flex-1">
+                {source !== null ? (
+                  <Input
+                    key={source.id}
+                    id={inputId}
+                    size="sm"
+                    placeholder={source.referencePlaceholder}
+                    value={draft}
+                    disabled={busy}
+                    autoFocus={replacing}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => {
+                      setDraft(event.target.value);
+                      setError(null);
+                    }}
+                  />
+                ) : (
+                  <SecretInput
+                    id={inputId}
+                    size="sm"
+                    placeholder={gt`Enter API key`}
+                    value={draft}
+                    disabled={busy}
+                    autoFocus={replacing}
+                    maxLength={4096}
+                    onChange={(event) => {
+                      setDraft(event.target.value);
+                      setError(null);
+                    }}
+                  />
+                )}
+              </div>
+              {replacing ? (
+                <Button
+                  type="button"
                   size="sm"
-                  placeholder={gt`Enter API key`}
-                  value={draft}
+                  variant="ghost"
                   disabled={busy}
-                  autoFocus={replacing}
-                  maxLength={4096}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
+                  onClick={() => {
+                    setReplacing(false);
+                    setDraft("");
                     setError(null);
                   }}
-                />
-              )}
-            </div>
-            {replacing ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  setReplacing(false);
-                  setDraft("");
-                  setError(null);
-                }}
-              >
-                <T>Cancel</T>
+                >
+                  <T>Cancel</T>
+                </Button>
+              ) : null}
+              <Button type="submit" size="sm" disabled={busy || apiKey === undefined}>
+                {busy ? gt`Checking…` : gt`Save`}
               </Button>
-            ) : null}
-            <Button type="submit" size="sm" disabled={busy || apiKey === undefined}>
-              {busy ? gt`Checking…` : gt`Save`}
-            </Button>
-          </form>
-        ) : (
-          <>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
-              <T>Remove key…</T>
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setReplacing(true)}>
-              <T>Replace key</T>
-            </Button>
-          </>
-        )
-      }
-    >
-      {editing && editable ? (
-        <div className="grid justify-items-start gap-2 pt-2 pb-2 text-xs text-muted-foreground">
-          <InlineButton
-            render={<a href={BOAT_API_KEYS_URL} target="_blank" rel="noreferrer noopener" />}
-          >
-            <T>Create a key in Boat</T>
-            <ExternalLinkIcon aria-hidden className="size-3" />
-          </InlineButton>
-          <CommandBlock wrap command={BOAT_KEY_COMMAND} className="w-full" />
-        </div>
-      ) : null}
+            </form>
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
+                <T>Remove key…</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setReplacing(true)}
+              >
+                <T>Replace key</T>
+              </Button>
+            </>
+          )
+        }
+      >
+        {editing && editable ? (
+          <div className="grid justify-items-start gap-2 pt-2 pb-2 text-xs text-muted-foreground">
+            <InlineButton
+              render={<a href={BOAT_API_KEYS_URL} target="_blank" rel="noreferrer noopener" />}
+            >
+              <T>Create a key in Boat</T>
+              <ExternalLinkIcon aria-hidden className="size-3" />
+            </InlineButton>
+            <CommandBlock wrap command={BOAT_KEY_COMMAND} className="w-full" />
+          </div>
+        ) : null}
+      </SettingsRow>
       <AlertDialog open={removing} onOpenChange={setRemoving}>
         <AlertDialogPopup>
           <AlertDialogHeader>
@@ -624,6 +634,6 @@ function BoatKeyRow({
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </SettingsRow>
+    </>
   );
 }

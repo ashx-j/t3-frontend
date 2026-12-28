@@ -18,8 +18,6 @@ export class BoatAccount extends Context.Service<
   }
 >()("t3/boat/BoatAccount") {}
 
-const hours = (seconds: number) => seconds / 3600;
-
 /** Boat's reason fields hold either a sentence or an internal code; only a sentence can be shown. */
 const sentence = (value: string | null | undefined) =>
   value && value.trim().includes(" ") ? value.trim().slice(0, 500) : null;
@@ -30,6 +28,7 @@ function boatAccountState(limits: BoatApi.BoatLimits): BoatAccountState {
     trialComputeUsedSeconds: trialUsedSeconds,
     planIncluded,
   } = limits;
+  const dollars = (seconds: number) => seconds / limits.creditSecondsPerDollar;
   const trial = trialSeconds !== null || limits.sandboxPlanKey === "trial";
   return {
     plan: limits.unlimited
@@ -45,12 +44,12 @@ function boatAccountState(limits: BoatApi.BoatLimits): BoatAccountState {
         ? trialUsedSeconds === null
           ? null
           : {
-              totalHours: hours(trialSeconds),
-              remainingHours: Math.max(0, hours(trialSeconds - trialUsedSeconds)),
+              totalDollars: dollars(trialSeconds),
+              remainingDollars: Math.max(0, dollars(trialSeconds - trialUsedSeconds)),
             }
         : planIncluded && {
-            totalHours: planIncluded.vmHours,
-            remainingHours: planIncluded.vmHoursRemaining,
+            totalDollars: dollars(planIncluded.vmHours * 3600),
+            remainingDollars: dollars(planIncluded.vmHoursRemaining * 3600),
           },
     sandboxes: { running: limits.activeSandboxes, limit: limits.maxActiveSandboxes },
     canStart: limits.canStart,

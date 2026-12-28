@@ -867,7 +867,7 @@ it("sends a VM the user's servers and models, and nothing about this machine", (
     transport: { type: "http" as const, url, headers: [variable("mcp-secret")] },
   });
   const settings = settingsWith({
-    boat: { apiKey: POISON, setupCommands: POISON },
+    boat: { apiKey: POISON, setupCommands: POISON, machineSize: "small" },
     cloudSpeechCredentials: { openai: POISON, xai: "", openrouter: "", elevenlabs: "" },
     worktreesDirectory: POISON,
     disabledSkills: ["noisy"],

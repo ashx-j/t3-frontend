@@ -1532,10 +1532,16 @@ export const CloudSpeechCredentials = Schema.Struct({
 
 const BoatSetupCommands = TrimmedString.check(Schema.isMaxLength(20_000));
 
+/** Boat's names for the machines that every plan has. */
+export const BoatMachineSize = Schema.Literals(["small", "default"]);
+export type BoatMachineSize = typeof BoatMachineSize.Type;
+
 export const BoatSettings = Schema.Struct({
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** One shell command per line. They install the user's tools on the template at each setup. */
   setupCommands: BoatSetupCommands.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** The machine of a new cloud thread. A thread keeps the size it started with. */
+  machineSize: BoatMachineSize.pipe(Schema.withDecodingDefault(Effect.succeed("default"))),
 });
 
 export const CodexMcpToolApproval = Schema.Struct({
@@ -2423,6 +2429,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({
       apiKey: Schema.optionalKey(SettingsSecretValue),
       setupCommands: Schema.optionalKey(BoatSetupCommands),
+      machineSize: Schema.optionalKey(BoatMachineSize),
     }),
   ),
   speechModelId: Schema.optionalKey(Schema.String),

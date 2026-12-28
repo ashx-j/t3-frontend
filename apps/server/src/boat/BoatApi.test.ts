@@ -277,7 +277,8 @@ describe("BoatApi", () => {
           canStart: true,
           sandboxPlanKey: "box_20",
           trialComputeCapSeconds: null,
-          planIncluded: { vmHours: 555.56, vmHoursRemaining: 312.7, periodEnd: null },
+          creditSecondsPerDollar: 90_000,
+          planIncluded: { vmHours: 500, vmHoursRemaining: 312.5, periodEnd: null },
         }),
       () => failure(403, "api_key_action_forbidden"),
     ]);
@@ -285,7 +286,7 @@ describe("BoatApi", () => {
       const account = yield* BoatAccount.BoatAccount;
       const trial = {
         plan: { kind: "trial" as const },
-        compute: { totalHours: 25, remainingHours: 0.5 },
+        compute: { totalDollars: 0.9, remainingDollars: 0.018 },
         sandboxes: { running: 1, limit: 2 },
         canStart: false,
         startBlockedReason: "Your trial has used its compute.",
@@ -299,7 +300,7 @@ describe("BoatApi", () => {
         status: "ready",
         account: {
           plan: { kind: "paid", monthlyDollars: 20 },
-          compute: { totalHours: 555.56, remainingHours: 312.7 },
+          compute: { totalDollars: 20, remainingDollars: 12.5 },
           sandboxes: { running: 1, limit: 2 },
           canStart: true,
           startBlockedReason: null,

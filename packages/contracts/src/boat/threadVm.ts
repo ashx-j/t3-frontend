@@ -39,7 +39,7 @@ export type BoatThreadVm = typeof BoatThreadVm.Type;
 
 export const BoatStartThreadVmInput = Schema.Struct({
   /**
-   * The id the VM's server will answer under, made up by the caller. It is also Boat's idempotency
+   * The id the VM's server will answer under, made up by the caller. It is also in Boat's idempotency
    * key, so a repeated call finds the same VM, also after a failure or a restart of this server.
    */
   environmentId: EnvironmentId,

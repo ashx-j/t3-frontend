@@ -8,6 +8,7 @@ import type { BoatTemplate, BoatTemplateFailure } from "@t3tools/contracts/boat/
 import type { BoatThreadCopies } from "@t3tools/contracts/boat/threadCopy";
 import { BoatThreadSendError, type BoatSendThreadInput } from "@t3tools/contracts/boat/threadSend";
 import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
+import type { BoatMachineSize } from "@t3tools/contracts/settings";
 import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -308,14 +309,29 @@ export function boatPlanText(plan: NonNullable<BoatAccount["plan"]>, resolve: M 
   }
 }
 
-const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+const dollarAmount = (value: number) => value.toFixed(2).replace(/\.00$/, "");
 
 export function boatComputeText(
-  { remainingHours, totalHours }: NonNullable<BoatAccount["compute"]>,
+  { remainingDollars, totalDollars }: NonNullable<BoatAccount["compute"]>,
   resolve: M = mSource,
 ): string {
   return resolve(
-    msg`${{ remaining: oneDecimal(remainingHours) }} of ${{ total: oneDecimal(totalHours) }} hours`,
+    msg`$${{ remaining: dollarAmount(remainingDollars) }} of $${{ total: dollarAmount(totalDollars) }}`,
+  );
+}
+
+/** From https://docs.boat.dev/pricing. Boat's API has a price for `default` only. */
+const BOAT_MACHINES: Readonly<
+  Record<BoatMachineSize, { cpus: number; memoryGb: number; hourDollars: number }>
+> = {
+  small: { cpus: 2, memoryGb: 4, hourDollars: 0.018 },
+  default: { cpus: 4, memoryGb: 8, hourDollars: 0.036 },
+};
+
+export function boatMachineText(size: BoatMachineSize, resolve: M = mSource): string {
+  const { cpus, hourDollars, memoryGb } = BOAT_MACHINES[size];
+  return resolve(
+    msg`${{ cpus }} CPUs, ${{ memory: memoryGb }} GB, $${{ dollars: hourDollars }} an hour`,
   );
 }
 
@@ -326,7 +342,7 @@ export function boatStartBlockedText(account: BoatAccount, resolve: M = mSource)
   if (account.sandboxes.running >= account.sandboxes.limit) {
     return resolve(msg("As many sandboxes are running as this account allows."));
   }
-  if (account.compute !== null && account.compute.remainingHours <= 0) {
+  if (account.compute !== null && account.compute.remainingDollars <= 0) {
     return resolve(msg("No compute is left."));
   }
   return resolve(msg("Boat did not say why."));

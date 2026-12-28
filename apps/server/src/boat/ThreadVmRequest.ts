@@ -61,7 +61,7 @@ const CheckoutSubdirectory = Schema.String.check(
  */
 export const ThreadVmRequest = Schema.Struct({
   version: Schema.Literal(1),
-  /** The id this VM's server answers under. Also Boat's idempotency key, so a repeated request finds the same VM. */
+  /** The id this VM's server answers under. Also in Boat's idempotency key, so a repeated request finds the same VM. */
   environmentId: EnvironmentId,
   project: Schema.Struct({
     id: ProjectId,

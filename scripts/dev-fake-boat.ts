@@ -512,6 +512,7 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
       unlimited: false,
       sandboxPlanKey: "box_20",
       sandboxPlanDollars: 20,
+      creditSecondsPerDollar: 100_000,
       planIncluded: { vmHours: 555.56, vmHoursRemaining: outOfCompute ? 0 : 312.7 },
       startBlockedReason: outOfCompute ? "The account is out of compute." : null,
     });

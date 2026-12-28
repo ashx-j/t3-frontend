@@ -553,7 +553,11 @@ const make = Effect.gen(function* () {
     { project, repository, rootPath }: Effect.Success<ReturnType<typeof readProject>>,
   ) {
     const template = yield* templates.find;
-    const scripts = resolveProjectScripts(yield* settings.getSettings.pipe(Effect.orDie), project);
+    const serverSettings = yield* settings.getSettings.pipe(Effect.orDie);
+    const scripts = resolveProjectScripts(serverSettings, project);
+    const size = serverSettings.boat.machineSize;
+    // Boat binds a key to its request, and the user can change the size before the next try.
+    const idempotencyKey = `${input.environmentId}:${size}`;
     const request = yield* encodeThreadVmRequest({
       version: 1,
       environmentId: input.environmentId,
@@ -572,7 +576,7 @@ const make = Effect.gen(function* () {
     );
     const newVm = {
       sourceId: template.sandboxId,
-      idempotencyKey: input.environmentId,
+      idempotencyKey,
       env: {
         [THREAD_VM_REQUEST_VARIABLE]: request,
         [yield* projectVariable(project.id)]: "1",
@@ -585,7 +589,7 @@ const make = Effect.gen(function* () {
         [BOAT_LABEL.repository]: repository,
         [BOAT_LABEL.version]: version,
       },
-      size: "small",
+      size,
       ttlSeconds,
     } as const;
     const { id } = yield* (
@@ -597,8 +601,7 @@ const make = Effect.gen(function* () {
       Effect.catchIf(
         (error) =>
           error._tag === "BoatRequestRejectedError" && error.code === "unknown_environment",
-        () =>
-          boat.forkSandbox({ ...newVm, idempotencyKey: `${input.environmentId}:own-environment` }),
+        () => boat.forkSandbox({ ...newVm, idempotencyKey: `${idempotencyKey}:own-environment` }),
       ),
       Effect.mapError((error) =>
         error._tag === "BoatNotFoundError" ? failed("template-missing") : fromBoat(error),
