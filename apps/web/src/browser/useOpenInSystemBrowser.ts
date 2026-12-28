@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isWildcardHost } from "@t3tools/shared/hostClassification";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg, useMessages } from "gt-react";
@@ -43,11 +44,14 @@ export function useOpenInSystemBrowser(
 ): (url: string) => Promise<void> {
   const m = useMessages();
   // Select flags, not the presentation: its server config changes on every provider or settings push.
-  const connectedForwardable = useAtomValue(environmentPresentations.presentationsAtom, (all) => {
-    const environment = environmentId === null ? undefined : all.get(environmentId);
-    return environment?.connection.phase === "connected" && canForwardPorts(environment);
-  });
-  const tunnelsLoopback = useAtomValue(environmentPresentations.presentationsAtom, (all) =>
+  const connectedForwardable = useAtomValue(
+    environmentPresentations.allPresentationsAtom,
+    (all) => {
+      const environment = environmentId === null ? undefined : all.get(environmentId);
+      return environment?.connection.phase === "connected" && canForwardPorts(environment);
+    },
+  );
+  const tunnelsLoopback = useAtomValue(environmentPresentations.allPresentationsAtom, (all) =>
     tunnelsEnvironmentLoopback(
       environmentId === null ? undefined : all.get(environmentId)?.entry.target,
     ),

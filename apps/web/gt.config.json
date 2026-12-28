@@ -6,7 +6,13 @@
     "../../packages/client-runtime/src/**/*.{ts,tsx}",
     "../../packages/shared/src/**/*.{ts,tsx}",
     "!../../packages/{client-runtime,shared}/src/**/*.test.{ts,tsx}",
-    "!**/*.test.{ts,tsx}"
+    "!**/*.test.{ts,tsx}",
+    "!src/boat/**/*.{ts,tsx}",
+    "!src/components/machineSleep.tsx",
+    "!src/components/settings/CloudSettings.tsx",
+    "!../../packages/client-runtime/src/boat/**/*.{ts,tsx}",
+    "!../../packages/client-runtime/src/state/boat.ts",
+    "!../../packages/client-runtime/src/connection/machineSleep.ts"
   ],
   "files": {
     "gt": {

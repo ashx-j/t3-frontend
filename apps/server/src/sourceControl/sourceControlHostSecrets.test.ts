@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { DeviceHostId, SecretProviderId, UsageLimitSourceId } from "@t3tools/contracts";
+import { DeviceHostId } from "@t3tools/contracts/device";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 
@@ -138,6 +140,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     ];
     cache.set("cliproxy#key", "stale");
     cache.set("voice#key", "stale");
+    cache.set("boat#key", "stale");
     cache.set("expo#token", "stale");
     cache.set("simlock#token", "stale");
     assert.deepEqual((yield* read()).bitbucket, {
@@ -155,6 +158,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
           openrouter: "",
           elevenlabs: "",
         },
+        boat: { apiKey: source("boat#key"), setupCommands: "", machineSize: "default" },
         usageLimitSources,
         textGenerators: {},
         easDeviceHosts,
@@ -163,6 +167,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     );
     assert.isFalse(cache.has("cliproxy#key"));
     assert.isFalse(cache.has("voice#key"));
+    assert.isFalse(cache.has("boat#key"));
     assert.isFalse(cache.has("expo#token"));
     assert.isFalse(cache.has("simlock#token"));
     assert.deepEqual((yield* read()).bitbucket, {

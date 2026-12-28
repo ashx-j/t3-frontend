@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchiveTarCommand,
+  leavesFork,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
 
 describe("cliRelease", () => {
   it("parses sha256sum output including binary-mode markers", () => {
@@ -41,5 +46,20 @@ describe("cliRelease", () => {
     expect(newestCliReleaseVersion(releases, "nightly")).toBe("1.2.4-nightly.20260912.7");
     expect(newestCliReleaseVersion(releases, "stable")).toBe("1.2.3");
     expect(newestCliReleaseVersion([{ tag_name: "v1.2.3" }], "preview")).toBeUndefined();
+    expect(
+      newestCliReleaseVersion(
+        [{ tag_name: "v1.2.3-boat.10.rc.1", prerelease: true }, { tag_name: "v1.2.3-boat.9" }],
+        "stable",
+      ),
+    ).toBe("1.2.3-boat.9");
+  });
+
+  it.each([
+    ["0.1.18-boat.3", "0.1.19-boat.1", false],
+    ["0.1.18-boat.3", "0.1.19", true],
+    ["0.1.18-boat.3", "0.1.19-nightly.20270101.1", true],
+    ["0.1.18", "0.1.19", false],
+  ])("from %s to %s leaves the fork: %s", (from, to, leaves) => {
+    expect(leavesFork(from, to)).toBe(leaves);
   });
 });

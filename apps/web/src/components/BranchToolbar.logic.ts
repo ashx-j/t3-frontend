@@ -1,10 +1,6 @@
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type VcsRef,
-  type ProjectId,
-  type WorktreeSubmodules,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { VcsRef } from "@t3tools/contracts/git";
 import { gitCommandErrorDetail, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
@@ -29,6 +25,17 @@ export interface EnvironmentOption {
   isPrimary: boolean;
   pinned?: boolean;
   machine: EnvironmentMachineKind;
+  /** The VM of a cloud thread, listed next to the user's machines. */
+  cloud?: true;
+  /** The draft goes here once it can. Until then it lives on another environment of the list. */
+  picked?: true;
+}
+
+export function pickedEnvironmentId(
+  environments: ReadonlyArray<EnvironmentOption> | undefined,
+  environmentId: EnvironmentId,
+): EnvironmentId {
+  return environments?.find((environment) => environment.picked)?.environmentId ?? environmentId;
 }
 
 /** "Add to another machine" stays muted until hovered: easy to find, quieter than the machines. */
@@ -247,7 +254,7 @@ export interface BranchHold {
   readonly environmentId: EnvironmentId;
   /**
    * Each checkout the thread can show before it catches up, with the branch its status reported
-   * before the switch. A move from a worktree to the project root lists both.
+   * before the switch. A draft's move from a worktree to the project root lists both.
    */
   readonly checkouts: ReadonlyArray<{ readonly cwd: string; readonly replaces: string | null }>;
 }

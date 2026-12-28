@@ -177,7 +177,8 @@ export function ThreadDetailsBlocks(props: {
                 }
                 data-thread-details-unit
                 // A unit hides when its blocks render nothing, so no empty bubble shows.
-                className="not-has-[[data-thread-details-block]:not(:empty)]:hidden"
+                // `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon.
+                className="not-has-[[data-thread-details-block]>*]:hidden"
               >
                 {group === null ? (
                   rows

@@ -2,13 +2,15 @@ import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
+import { useOpenableThreadShell } from "../lib/archivedThreadsState";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
 import { usePanelAnimationSettings } from "../panelAnimations";
@@ -18,7 +20,6 @@ import {
   registerCommands,
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
-import { useQuietThreadShell } from "../state/entities";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
@@ -120,7 +121,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const { threadRef, ChatView } = popout;
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
-  const shell = useQuietThreadShell(threadRef);
+  const { shell, isArchived } = useOpenableThreadShell(threadRef);
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.
   const unlistedDetail = useEnvironmentThread(
@@ -134,7 +135,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const gone =
     hidden ||
     resolveThreadRouteRenderState({
-      bootstrapComplete: isThreadRouteSnapshotAuthoritative(shellStatus),
+      bootstrapComplete: isThreadRouteSnapshotAuthoritative(shellStatus) || isArchived,
       serverThreadExists: shell !== null,
       serverThreadDeleted: shell?.deletedAt != null,
       unlistedThreadDetail: unlistedDetail,

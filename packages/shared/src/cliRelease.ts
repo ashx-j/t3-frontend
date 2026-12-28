@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+export const CLI_RELEASE_REPOSITORY = "ashx-j/t3-boat";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
@@ -42,7 +42,7 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+export const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -98,6 +98,28 @@ export function crossesReleaseTrack(fromVersion: string, toVersion: string): boo
   return from !== to && from !== "preview" && to !== "preview";
 }
 
+const FORK_VERSION = /^\d+\.\d+\.\d+-boat\.\d/;
+
+/** Whether this is a build of this fork, `X.Y.Z-boat.N`. */
+export const isForkVersion = (version: string) => FORK_VERSION.test(version);
+
+/** Whether an update would replace a build of this fork with one of upstream's. */
+export function leavesFork(fromVersion: string, toVersion: string): boolean {
+  return isForkVersion(fromVersion) && !isForkVersion(toVersion);
+}
+
+/** The install script of release `version`, read from its tag. t3.codes serves upstream's. */
+export function cliInstallScriptUrl(version: string, script: "install.sh" | "install.ps1"): string {
+  return `https://raw.githubusercontent.com/${CLI_RELEASE_REPOSITORY}/v${version}/scripts/${script}`;
+}
+
+/** Installs release `version`. The scripts are upstream's and download from there without the base URL. */
+export function cliInstallCommand(version: string, shell: "sh" | "powershell"): string {
+  return shell === "powershell"
+    ? `$env:${CLI_RELEASE_BASE_URL_ENV}="${CLI_RELEASE_DEFAULT_BASE_URL}"; $env:T3CODE_VERSION="${version}"; irm ${cliInstallScriptUrl(version, "install.ps1")} | iex`
+    : `curl -fsSL ${cliInstallScriptUrl(version, "install.sh")} | ${CLI_RELEASE_BASE_URL_ENV}=${CLI_RELEASE_DEFAULT_BASE_URL} T3CODE_VERSION=${version} sh`;
+}
+
 /** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
 export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
@@ -147,12 +169,15 @@ export function newestCliReleaseVersion(
   releases: ReadonlyArray<{
     readonly tag_name: string;
     readonly draft?: boolean | undefined;
+    readonly prerelease?: boolean | undefined;
   }>,
   channel: CliReleaseChannel,
   options?: { readonly includeDrafts?: boolean },
 ): string | undefined {
   for (const release of releases) {
     if (release.draft && options?.includeDrafts !== true) continue;
+    // A test build of this fork differs from a release only by GitHub's pre-release mark.
+    if (release.prerelease && channel === "stable") continue;
     const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
     if (version === undefined) continue;
     if (cliReleaseChannelOf(version) === channel) return version;

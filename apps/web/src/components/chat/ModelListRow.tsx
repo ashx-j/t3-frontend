@@ -1,4 +1,4 @@
-import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { memo, type ReactNode } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
@@ -7,6 +7,7 @@ import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -37,6 +38,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
+  notice?: string | undefined;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
@@ -85,35 +87,45 @@ export const ModelListRow = memo(function ModelListRow(props: {
           indicatorBackground="var(--popover)"
         />
       ) : null}
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div className="min-w-0 truncate text-sm font-normal leading-snug" data-model-row-name>
-          {getDisplayModelName(model)}
-          {/* The logo is decorative, so name the provider for screen readers. */}
-          <span className="sr-only">, {props.providerDisplayName}</span>
+      <div className="min-w-0 flex-1 text-left">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 truncate text-sm font-normal leading-snug" data-model-row-name>
+            {getDisplayModelName(model)}
+            {/* The logo is decorative, so name the provider for screen readers. */}
+            <span className="sr-only">, {props.providerDisplayName}</span>
+          </div>
+          {props.speed}
+          {props.detail ? (
+            <span className="shrink-0 text-sm text-muted-foreground" data-model-row-detail>
+              {props.detail}
+            </span>
+          ) : null}
+          {props.subProvider ? (
+            <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
+              {props.subProvider}
+            </span>
+          ) : null}
+          {props.showNewBadge ? (
+            <span
+              className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
+              aria-label={gt`New model`}
+            >
+              {gt({ context: "badge on a newly added model" })`New`}
+            </span>
+          ) : null}
+          {props.unavailable ? (
+            <Badge variant="outline" size="sm">
+              <T context="badge on a model that cannot be selected">Unavailable</T>
+            </Badge>
+          ) : null}
         </div>
-        {props.speed}
-        {props.detail ? (
-          <span className="shrink-0 text-sm text-muted-foreground" data-model-row-detail>
-            {props.detail}
-          </span>
-        ) : null}
-        {props.subProvider ? (
-          <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
-            {props.subProvider}
-          </span>
-        ) : null}
-        {props.showNewBadge ? (
-          <span
-            className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
-            aria-label={gt`New model`}
+        {props.notice ? (
+          <div
+            className="mt-1 text-xs font-normal leading-snug text-muted-foreground wrap-break-word"
+            dir={textDirection(props.notice)}
           >
-            {gt({ context: "badge on a newly added model" })`New`}
-          </span>
-        ) : null}
-        {props.unavailable ? (
-          <Badge variant="outline" size="sm">
-            <T context="badge on a model that cannot be selected">Unavailable</T>
-          </Badge>
+            {props.notice}
+          </div>
         ) : null}
       </div>
 

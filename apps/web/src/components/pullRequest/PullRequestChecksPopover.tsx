@@ -1,11 +1,11 @@
 import type * as React from "react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
   PullRequestCheck,
   PullRequestChecksState,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -105,7 +105,11 @@ function ChecksBody({
               >
                 <PullRequestCheckStatusIcon status={check.status} />
                 <SharedTooltipTrigger
-                  render={<span className="min-w-0 truncate">{check.name}</span>}
+                  render={
+                    <span dir="auto" className="min-w-0 truncate">
+                      {check.name}
+                    </span>
+                  }
                   label={check.description ?? check.name}
                 />
                 <span className="justify-self-end whitespace-nowrap text-muted-foreground">
@@ -169,7 +173,7 @@ export function PullRequestChecksPopover({
   threadRef?: ScopedThreadRef | null;
   align?: "start" | "end";
   /** `badge` is a tinted chip in the state's tone, for a state that should read without a hover. */
-  variant?: "icon" | "count" | "summary" | "badge";
+  variant?: "icon" | "count" | "badge";
   /** Words beside the icon, for a list row that states its status instead of only showing it. */
   label?: React.ReactNode;
   className?: string;
@@ -182,12 +186,10 @@ export function PullRequestChecksPopover({
   const summary =
     checks === undefined || stale ? null : summarizePullRequestChecks(checks, resolve);
   const inline = variant === "icon" || variant === "badge";
-  const variantLabel =
+  const countLabel =
     variant === "count" && checks !== undefined
       ? pullRequestChecksCountLabel(checks, resolve)
-      : variant === "summary"
-        ? summary
-        : null;
+      : null;
   return (
     <Popover
       onOpenChange={(open, details) => {
@@ -233,7 +235,7 @@ export function PullRequestChecksPopover({
         }
         onClick={(event) => event.stopPropagation()}
       >
-        {variant === "summary" &&
+        {variant === "count" &&
         checksState === "pending" &&
         !stale &&
         checks !== undefined &&
@@ -254,8 +256,8 @@ export function PullRequestChecksPopover({
             <span className="sr-only">{gt`Checks: ${{ summary: presentation.label }}`}</span>
           </>
         ) : null}
-        {variantLabel !== null ? (
-          <span className="min-w-0 truncate tabular-nums">{variantLabel}</span>
+        {countLabel !== null ? (
+          <span className="min-w-0 truncate tabular-nums">{countLabel}</span>
         ) : null}
       </PopoverTrigger>
       <PopoverPopup

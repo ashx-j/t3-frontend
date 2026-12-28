@@ -2,14 +2,16 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2TurnItem,
-  type PeerLinkClientPairingResult,
   RunId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadStreamItem,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { PeerLinkClientPairingResult } from "@t3tools/contracts/peerLink";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -18,7 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   connectLinkedEnvironment,
@@ -91,6 +93,39 @@ it.effect("keeps what it read while a linked environment is out of reach, and as
     // A link that expired cannot come back by waiting, so the stream ends with it.
     expect(yield* Fiber.join(following)).toEqual(failure("expired"));
     expect(opened).toBe(2);
+  }),
+);
+
+it.effect("names the copy that confirmed the held snapshot, or none once the link did", () =>
+  Effect.gen(function* () {
+    const answers: ReadonlyArray<OrchestrationV2ThreadStreamItem> = [
+      {
+        kind: "snapshot",
+        snapshotSequence: 1,
+        projection: v2Projection,
+        snapshotHash: "hash",
+        copyId: "first",
+      },
+      { kind: "synchronized", copyId: "second" },
+      { kind: "synchronized" },
+    ];
+    let asked = 0;
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: () =>
+        Stream.make(answers[asked++]!).pipe(Stream.concat(Stream.fail(failure("unreachable")))),
+      historyPage: () => Effect.die("No page is asked for."),
+    }).pipe(
+      Stream.filter(({ error }) => error === null),
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+    const copyIds = new Array<string | undefined>();
+    for (const _ of answers) {
+      copyIds.push((yield* Queue.take(views)).snapshot?.copyId);
+      yield* TestClock.adjust(LINKED_THREAD_RETRY_MS);
+    }
+    expect(copyIds).toEqual(["first", "second", undefined]);
   }),
 );
 

@@ -1,4 +1,4 @@
-import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -13,10 +13,16 @@ export const PendingThreadTriage = Schema.Struct({
   action: Schema.Union([
     Schema.Struct({ type: Schema.Literal("settle") }),
     Schema.Struct({ type: Schema.Literal("snooze"), snoozedUntil: Schema.String }),
+    Schema.Struct({ type: Schema.Literals(["unsettle", "unsnooze"]) }),
   ]),
   queuedAt: Schema.DateTimeUtcFromString,
   /** The thread as the user saw it; if it shows otherwise on reconnect, the change is dropped. */
   seen: Schema.String,
+  /**
+   * Set for a thread whose machine is away: until when this client knows what happened to it. Then
+   * only what happened after it drops the change, because the user can have seen it from elsewhere.
+   */
+  knownAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
   /** Persisted before replay sends the entry so undo cannot assume it never reached the server. */
   attempted: Schema.optionalKey(Schema.Boolean),
 });

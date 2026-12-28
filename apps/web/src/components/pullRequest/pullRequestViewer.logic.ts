@@ -3,7 +3,7 @@ import type {
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { msg, type Msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

@@ -3,7 +3,7 @@ import { ComposerContextLabel } from "./ComposerContextLabel";
 import { useAtomValue } from "@effect/atom-react";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PlusIcon, ScaleIcon } from "lucide-react";
 import { Fragment, memo, useState } from "react";
 import { T, useGT } from "gt-react";
@@ -159,7 +159,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           handleHighlightedPinKeyDown(
             event,
             keybindings,
-            orderedEnvironments,
+            orderedEnvironments.filter((env) => !env.cloud),
             (env) => env.environmentId,
             (env) => setEnvironmentPinned(env.environmentId, !env.pinned),
           )
@@ -204,12 +204,14 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                     <span className="min-w-0 flex-1 truncate" dir={textDirection(env.label)}>
                       {env.label}
                     </span>
-                    <ProjectPinButton
-                      name={env.label}
-                      pinned={env.pinned === true}
-                      shortcutLabel={pinShortcutLabel}
-                      onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
-                    />
+                    {env.cloud ? null : (
+                      <ProjectPinButton
+                        name={env.label}
+                        pinned={env.pinned === true}
+                        shortcutLabel={pinShortcutLabel}
+                        onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
+                      />
+                    )}
                   </span>
                 </SelectItem>
               </Fragment>

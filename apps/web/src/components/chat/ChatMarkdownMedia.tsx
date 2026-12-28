@@ -1,11 +1,12 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type {
   AssetImageDimensions,
   AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
   SOURCE_CONTROL_MEDIA_ASSET,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isWindowsAbsolutePath,
   normalizeProjectPathForComparison,
@@ -29,6 +30,7 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
+import { OnlyOnVm, useIsOnlyOnVm } from "../../boat/VmOnly";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@t3tools/shared/markdownClipboard";
@@ -477,7 +479,10 @@ export function assetMediaActionsSource(input: {
             const target = { environmentId, threadId: resource.threadId };
             useRightPanelStore
               .getState()
-              .openFile(target, resolvePanelFilePath(target, relativePath, input.workspaceRoot));
+              .openFile(
+                target,
+                resolvePanelFilePath(target, projectPanelPath(relativePath), input.workspaceRoot),
+              );
           },
         }
       : {}),
@@ -513,6 +518,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   const resource = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
+  const isOnlyOnVm = useIsOnlyOnVm(props.environmentId);
   const liveAssetUrl = useAssetUrlState(
     props.environmentId,
     props.pending ? null : resource,
@@ -566,6 +572,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     downloadable: fallbackSrc === undefined,
     pending: props.pending,
   });
+
+  if (src === null && isOnlyOnVm) return <OnlyOnVm environmentId={props.environmentId} />;
 
   if (props.kind === "video") {
     return (

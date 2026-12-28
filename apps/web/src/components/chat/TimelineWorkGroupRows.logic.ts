@@ -1,7 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { type M, msg } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import type { M } from "gt-react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import type { TimelineRow, TimelineWorkEntry } from "./timelineRowContext";
 
@@ -11,19 +11,7 @@ export function formatWorkingTimerNow(
   m: M,
 ): string {
   const startedAtMs = Date.parse(startIso);
-  if (!Number.isFinite(startedAtMs)) {
-    return m(msg`${{ seconds: 0 }}s`);
-  }
-
-  const elapsedSeconds = Math.max(
-    0,
-    Math.floor((toServerClock(environmentId, Date.now()) - startedAtMs) / 1000),
-  );
-  if (elapsedSeconds < 60) {
-    return m(msg`${{ seconds: elapsedSeconds }}s`);
-  }
-
-  return formatDuration(elapsedSeconds * 1_000, m);
+  return formatWholeSecondsDuration(toServerClock(environmentId, Date.now()) - startedAtMs, m);
 }
 
 export type LiveActivityTimelineRowData = Extract<TimelineRow, { kind: "thinking" | "work-live" }>;

@@ -1,11 +1,12 @@
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
+import {
+  foldThreadMachineProjects,
+  homeProject,
+} from "@t3tools/client-runtime/boat/thread-machines";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {
@@ -17,7 +18,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments"
 import { useClientSettings } from "./useSettings";
 
 export function useLogicalProjectEnvironments(
-  activeProject: EnvironmentProject | null,
+  project: EnvironmentProject | null,
   scratchDraft: boolean,
 ): readonly EnvironmentOption[] {
   const { environments } = useEnvironments();
@@ -25,7 +26,8 @@ export function useLogicalProjectEnvironments(
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
 
-  if (!activeProject) return [];
+  if (!project) return [];
+  const activeProject = homeProject(project, allProjects);
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
@@ -61,7 +63,7 @@ export function useLogicalProjectEnvironments(
   } else {
     const logicalKey = deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings);
     const seen = new Set<string>();
-    for (const p of allProjects) {
+    for (const p of foldThreadMachineProjects(allProjects).projects) {
       if (seen.has(p.environmentId)) continue;
       if (deriveLogicalProjectKeyFromSettings(p, projectGroupingSettings) !== logicalKey) continue;
       seen.add(p.environmentId);

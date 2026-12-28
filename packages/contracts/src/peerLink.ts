@@ -39,6 +39,8 @@ export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 export const PeerLinkName = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
+  /** A cloud VM, which nobody linked. This environment can only show its threads and pair a client. */
+  threadMachine: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkName = typeof PeerLinkName.Type;
 
@@ -169,6 +171,11 @@ export class PeerLinkThreadReadError extends Schema.TaggedError<PeerLinkThreadRe
       /** The linked environment runs a version that does not serve its threads to a link. */
       "incompatible",
     ]),
+    /**
+     * This environment has at most a copy of a cloud thread, and only its VM has what was asked for.
+     * No reason of its own, because an older client could not read the error then.
+     */
+    onlyOnVm: Schema.optionalKey(Schema.Boolean),
     /** What this environment calls the linked one, when it still has the link. */
     label: Schema.NullOr(Schema.String),
     message: Schema.String,

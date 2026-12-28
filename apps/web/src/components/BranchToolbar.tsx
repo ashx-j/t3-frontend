@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { CloudLocalWork } from "../boat/CloudLocalWork";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
   ClipboardApiUnavailableError,
@@ -6,13 +7,13 @@ import {
   writeTextToClipboard,
 } from "../hooks/useCopyToClipboard";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
@@ -49,6 +50,7 @@ import {
   ADD_TO_MACHINE_LABEL_CLASS,
   type EnvMode,
   type EnvironmentOption,
+  pickedEnvironmentId,
   type PreviousWorktreeSeed,
   resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
@@ -309,11 +311,17 @@ const RunContextSelector = memo(function RunContextSelector({
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
       label={
-        isPanel
-          ? forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : (workspacePath ?? workspaceLabel)
-          : workspaceLabel
+        isPanel ? (
+          forceNewWorktree && !activeEnvironment?.picked ? (
+            gt`Each model starts in its own worktree.`
+          ) : workspacePath ? (
+            <bdi dir="ltr">{workspacePath}</bdi>
+          ) : (
+            workspaceLabel
+          )
+        ) : (
+          workspaceLabel
+        )
       }
     >
       <WorkspaceIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"} />
@@ -417,7 +425,7 @@ const RunContextSelector = memo(function RunContextSelector({
           handleHighlightedPinKeyDown(
             event,
             keybindings,
-            orderedEnvironments,
+            orderedEnvironments.filter((env) => !env.cloud),
             (env) => env.environmentId,
             (env) => setEnvironmentPinned(env.environmentId, !env.pinned),
           )
@@ -477,12 +485,14 @@ const RunContextSelector = memo(function RunContextSelector({
                           <span className="min-w-0 flex-1 truncate" dir={textDirection(env.label)}>
                             {env.label}
                           </span>
-                          <ProjectPinButton
-                            name={env.label}
-                            pinned={env.pinned === true}
-                            shortcutLabel={pinShortcutLabel}
-                            onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
-                          />
+                          {env.cloud ? null : (
+                            <ProjectPinButton
+                              name={env.label}
+                              pinned={env.pinned === true}
+                              shortcutLabel={pinShortcutLabel}
+                              onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
+                            />
+                          )}
                         </span>
                       </MenuRadioItem>
                     </Fragment>
@@ -820,8 +830,9 @@ export const BranchToolbar = memo(function BranchToolbar({
   const hasMultipleEnvironments = (availableEnvironments?.length ?? 0) > 1 || addTargets.length > 0;
   const showEnvironmentPicker =
     !machineLocked && hasMultipleEnvironments && onEnvironmentChange !== undefined;
+  const runsOnEnvironmentId = pickedEnvironmentId(availableEnvironments, environmentId);
   const activeEnvironmentOption =
-    availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
+    availableEnvironments?.find((env) => env.environmentId === runsOnEnvironmentId) ?? null;
   // Started threads get no handler but still show which machine they run on,
   // matching the strip visibility ChatView computes from the same inputs.
   const showEnvironmentIndicator = shouldShowEnvironmentIndicator({
@@ -849,7 +860,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     onAutoEnvironment,
     envLocked,
     envModeLocked,
-    environmentId,
+    environmentId: runsOnEnvironmentId,
     availableEnvironments,
     showEnvironmentPicker,
     showEnvironmentIndicator,
@@ -935,7 +946,7 @@ export const BranchToolbar = memo(function BranchToolbar({
                 autoEnvironmentLabel={autoEnvironmentLabel}
                 onAutoEnvironment={onAutoEnvironment}
                 envLocked={machineLocked}
-                environmentId={environmentId}
+                environmentId={runsOnEnvironmentId}
                 availableEnvironments={availableEnvironments}
                 {...(showEnvironmentPicker ? { onEnvironmentChange } : {})}
                 {...(addTargets.length > 0 ? { onAddToMachine: () => onAddToMachine(null) } : {})}
@@ -1002,6 +1013,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />
       )}
+      {draftId ? <CloudLocalWork draftId={draftId} /> : null}
       {trailing}
     </ComposerSurface.ContextStrip>
   );

@@ -1,7 +1,7 @@
 import { routineSpan } from "@t3tools/shared/routineSpan";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -102,6 +102,8 @@ interface RegistrationOptions {
   readonly sshTunnelClaim?: string;
   readonly adopt?: number;
   readonly directPairing?: { readonly generation: number; readonly routeId: string };
+  /** Keeps the running connection, and what waits for it, if only the credential changes. */
+  readonly retainEquivalentRuntime?: boolean;
 }
 
 export class EnvironmentRegistry extends Context.Service<
@@ -744,7 +746,7 @@ export const make = Effect.gen(function* () {
           new Set(current).add(environmentId),
         );
         yield* forgetLastConnectedRoute(environmentId);
-        yield* installEntryLocked(entry);
+        yield* installEntryLocked(entry, options);
         return true;
       }),
     );

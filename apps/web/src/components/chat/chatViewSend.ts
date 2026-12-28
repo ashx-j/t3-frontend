@@ -1,16 +1,12 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  type ModelSelection,
-  type ScopedThreadRef,
-  type ThreadId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@t3tools/contracts";
+import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@t3tools/client-runtime/errors";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
   squashAtomCommandFailure,
@@ -34,7 +30,10 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -49,10 +48,15 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
+import { restoreDraftAttachments } from "./restoreDraftAttachments";
 import {
   asKnownContextRecord,
   fileContextReference,
   imageContextReference,
+  isResponseContextRecord,
+  previewAnnotationContextId,
+  previewAnnotationContextReference,
+  previewAnnotationFromRecord,
   reviewCommentContextId,
   reviewCommentContextReference,
   reviewCommentFromRecord,
@@ -181,6 +185,11 @@ export async function startFanoutThread(input: {
  */
 export async function rewindToMessage(input: {
   readonly message: ChatMessage;
+  /**
+   * For a message that no thread has any more. Its text is in the composer, only the chips still name
+   * the old attachments, and each attachment keeps its id, so that a repeat can tell what is back.
+   */
+  readonly isTakenBack?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadRef: ScopedThreadRef;
   readonly threadId: ThreadId;
@@ -232,7 +241,7 @@ export async function rewindToMessage(input: {
       );
     }
     const commandId = CommandId.make(randomUUID());
-    const unrestored = await waitForRevertedMessage(
+    const unrestored = await (input.isTakenBack ? async () => [] : waitForRevertedMessage)(
       input.routeThreadRef,
       input.turnCount,
       commandId,
@@ -267,12 +276,38 @@ export async function rewindToMessage(input: {
         ),
       });
     }
+    const records = message.context?.records ?? [];
+    // Page annotations go back as drafts; the store replaces by id, so a held id gets a fresh one.
+    const heldAnnotations = store.getComposerDraft(draftTarget)?.previewAnnotations ?? [];
+    const annotationChips = new Map<string, string>();
+    const annotationIdByScreenshot = new Map<string, string>();
+    const previewAnnotations = records.flatMap((candidate) => {
+      const record = asKnownContextRecord(candidate);
+      if (record?.kind !== "preview-annotation") return [];
+      const imported = previewAnnotationFromRecord(record);
+      const restored = heldAnnotations.some((entry) => entry.id === imported.id)
+        ? { ...imported, id: randomUUID() }
+        : imported;
+      annotationChips.set(
+        record.contextId,
+        formatInlineContextReference(previewAnnotationContextReference(restored)),
+      );
+      const screenshot = records.find((entry) => entry.contextId === record.screenshotContextId);
+      if (screenshot && "attachmentId" in screenshot) {
+        annotationIdByScreenshot.set(screenshot.attachmentId, restored.id);
+      }
+      return [restored];
+    });
     const images: ComposerImageAttachment[] = [];
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, string>();
     files.forEach((file, index) => {
+      const originalId = message.attachments?.[index]?.id ?? "";
       const attachment = {
-        id: randomUUID(),
+        // An annotation finds its screenshot by sharing its id.
+        id:
+          annotationIdByScreenshot.get(originalId) ??
+          (input.isTakenBack ? originalId : randomUUID()),
         name: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
@@ -296,15 +331,16 @@ export async function rewindToMessage(input: {
       if (original) chipsByAttachmentId.set(original.id, formatInlineContextReference(reference));
     });
     // The sent text names attachments by their old chip ids; point those chips at the copies.
-    const attachmentChips = new Map(
-      (message.context?.records ?? []).flatMap((record) => {
+    const attachmentChips = new Map([
+      ...annotationChips,
+      ...records.flatMap((record) => {
         const chip =
           (record.kind === "image" || record.kind === "file") && "attachmentId" in record
             ? chipsByAttachmentId.get(record.attachmentId)
             : undefined;
         return chip === undefined ? [] : [[record.contextId, chip] as const];
       }),
-    );
+    ]);
     // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.
     const heldTerminalContexts = store.getComposerDraft(draftTarget)?.terminalContexts ?? [];
     const terminalContexts: TerminalContextDraft[] = [];
@@ -347,8 +383,14 @@ export async function rewindToMessage(input: {
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
     const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
-    const nextPrompt =
-      restoredPrompt.length === 0
+    const nextPrompt = input.isTakenBack
+      ? currentPrompt.startsWith(message.text)
+        ? restoredPrompt + currentPrompt.slice(message.text.length)
+        : replaceComposerContextReferences(
+            currentPrompt,
+            ({ contextId, source }) => attachmentChips.get(contextId) ?? source,
+          )
+      : restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`
@@ -370,6 +412,18 @@ export async function rewindToMessage(input: {
       if (restoredPrompt.includes(reviewCommentContextId(comment.id))) {
         store.addReviewComment(draftTarget, comment, { appendReference: false });
       }
+    }
+    for (const annotation of previewAnnotations) {
+      if (restoredPrompt.includes(previewAnnotationContextId(annotation.id))) {
+        store.addPreviewAnnotation(draftTarget, annotation, { appendReference: false });
+      }
+    }
+    // The reply shows above the composer, not in the text. One picked since then wins.
+    const reply = records
+      .filter(isResponseContextRecord)
+      .find((record) => message.text.includes(record.contextId));
+    if (reply && !store.getComposerDraft(draftTarget)?.replyTo) {
+      store.setReplyTo(draftTarget, reply);
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
@@ -407,8 +461,7 @@ export function restoreComposerDraft(
     current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
-  store.addImages(draftTarget, images);
-  store.addFiles(draftTarget, snapshot.files);
+  restoreDraftAttachments(draftTarget, images, snapshot.files);
   store.setTerminalContexts(
     draftTarget,
     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),

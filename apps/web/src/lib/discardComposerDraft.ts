@@ -1,11 +1,14 @@
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react";
 
+import { holdDraftVm } from "../boat/draftVms";
 import { cancelPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import {
   type ComposerThreadTarget,
   composerDraftHasUserContent,
   composerTargetKey,
+  isFollowUpDraft,
+  markFollowUpDraft,
   resolveComposerDraftKey,
   useComposerDraftStore,
 } from "../composerDraftStore";
@@ -41,11 +44,13 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
     .map(([logicalProjectKey]) => logicalProjectKey);
   const discardsSession = typeof target === "string";
 
+  const wasFollowUpDraft = isFollowUpDraft(target);
   const claim = ThreadUndo.begin("discard", key);
   // The composer may key attachments by the target or by its resolved draft id; a late
   // compression under either would recreate the draft.
   cancelPreparingComposerImages(composerTargetKey(target));
   cancelPreparingComposerImages(key);
+  const heldVm = discardsSession && session ? holdDraftVm(session) : null;
   if (discardsSession) {
     store.clearDraftThread(target);
   } else {
@@ -53,6 +58,7 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
   }
 
   const releaseDiscardedDraft = () => {
+    heldVm?.end();
     if (!draft) return;
     releaseDraftAttachments([...draft.images, ...draft.files]);
     // Draft-session removal already revoked these previews.
@@ -104,6 +110,8 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
           logicalProjectDraftThreadKeyByLogicalProjectKey,
         };
       });
+      heldVm?.keep();
+      if (wasFollowUpDraft) markFollowUpDraft(target);
       return AsyncResult.success(undefined);
     },
     commit: releaseDiscardedDraft,

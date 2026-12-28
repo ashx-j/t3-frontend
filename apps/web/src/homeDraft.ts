@@ -1,3 +1,4 @@
+import { homeProject } from "@t3tools/client-runtime/boat/thread-machines";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -7,13 +8,15 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
 
 import { hasPendingKeys } from "./components/chat/pendingKeys";
+import { countPreparingComposerImages } from "./components/chat/preparingComposerImages";
 import { sortScopedProjectsForSidebar } from "./components/Sidebar.logic";
 import { composerDraftHasUserContent, useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
+import { readNewThreadProject } from "./lib/newThreadProject";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readProjects, readThreadShell, readVisibleThreadShells } from "./state/entities";
 import { readEnvironment, readPrimaryEnvironmentId } from "./state/environments";
@@ -31,7 +34,10 @@ export function pickHomeProject(input: {
   } | null;
 }): EnvironmentProject | null {
   const recentProjects = sortScopedProjectsForSidebar(
-    input.projects.filter((project) => project.archivedAt == null),
+    input.projects.filter(
+      (project) =>
+        project.archivedAt == null && !homeProject(project, input.projects).threadMachine,
+    ),
     input.threads,
     "updated_at",
   );
@@ -52,13 +58,14 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   if (target?.kind !== "draft") return false;
   const primaryId = readPrimaryEnvironmentId();
-  const project = pickHomeProject({
+  const pickedProject = pickHomeProject({
     projects: readProjects(),
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
   });
-  if (project === null) return false;
+  if (pickedProject === null) return false;
+  const project = readNewThreadProject(pickedProject);
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();
   const draft = getDraftSessionByLogicalProjectKey(
     deriveLogicalProjectKeyFromSettings(
@@ -74,6 +81,7 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
     draft.promotedTo == null &&
     readThreadShell(scopeThreadRef(draft.environmentId, draft.threadId)) === null &&
     !hasPendingKeys(target.draftId) &&
+    countPreparingComposerImages(target.draftId) === 0 &&
     !composerDraftHasUserContent(getComposerDraft(target.draftId))
   );
 }

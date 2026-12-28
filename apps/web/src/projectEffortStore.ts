@@ -1,16 +1,15 @@
-import type { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
 
-type Project = { readonly environmentId: EnvironmentId; readonly id: ProjectId };
-
 interface ProjectEffortStore {
   /** Per project, the reasoning level each model was last given there. */
   readonly levelByModelByProject: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly remember: (
-    project: Project,
+    project: ScopedProjectRef,
     instanceId: ProviderInstanceId,
     model: string,
     level: string,
@@ -20,7 +19,8 @@ interface ProjectEffortStore {
 /** The level a model starts at in a project where it has none yet. */
 export const NEW_PROJECT_EFFORT_LEVEL = "high";
 
-const projectKey = (project: Project) => `${project.environmentId}\u0000${project.id}`;
+const projectKey = (project: ScopedProjectRef) =>
+  `${project.environmentId}\u0000${project.projectId}`;
 
 export const projectEffortModelKey = (instanceId: ProviderInstanceId, model: string) =>
   `${instanceId}\u0000${model}`;
@@ -51,7 +51,7 @@ const useProjectEffortStore = create<ProjectEffortStore>()(
 
 /** The project's levels by `projectEffortModelKey`; undefined before the first one. */
 export function useProjectEffortLevels(
-  project: Project | null,
+  project: ScopedProjectRef | null,
 ): Readonly<Record<string, string>> | undefined {
   return useProjectEffortStore((state) =>
     project === null ? undefined : state.levelByModelByProject[projectKey(project)],
@@ -59,7 +59,7 @@ export function useProjectEffortLevels(
 }
 
 export function rememberProjectEffortLevel(
-  project: Project,
+  project: ScopedProjectRef,
   instanceId: ProviderInstanceId,
   model: string,
   level: string,

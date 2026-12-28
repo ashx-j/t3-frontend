@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { typeIn } from "~/lib/typedReveal";
+import type { TextDirection } from "~/textDirection";
 
 /**
  * Types its text in character by character with a caret, in at most 0.6 seconds. `revealKey`
@@ -9,11 +10,13 @@ import { typeIn } from "~/lib/typedReveal";
 export function TypedReveal({
   revealKey,
   text,
+  dir,
   enabled,
   children,
 }: {
   revealKey: string;
   text: string;
+  dir: TextDirection | undefined;
   enabled: boolean;
   children: ReactNode;
 }) {
@@ -26,7 +29,12 @@ export function TypedReveal({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- typeIn reads the rendered text from the DOM, so a new `text` must type its new characters in.
   }, [enabled, revealKey, text]);
   return (
-    <span ref={containerRef} data-typed-reveal className="relative line-clamp-4">
+    <span
+      ref={containerRef}
+      data-typed-reveal
+      className="relative line-clamp-4 w-fit text-start"
+      dir={dir}
+    >
       {children}
       <span ref={caretRef} aria-hidden className="typed-reveal-caret" />
     </span>

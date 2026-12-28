@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestDetailView, PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetailView, PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { useMessages } from "gt-react";
 
 import { cn } from "~/lib/utils";
@@ -32,7 +33,7 @@ export function PullRequestPeople({
 }) {
   const resolve = useMessages();
   // Verdicts outside the visible comment window still count.
-  const reviewOutcomes = latestPullRequestReviewOutcomes(detail.comments, detail.commits);
+  const reviewOutcomes = latestPullRequestReviewOutcomes(detail);
   // Host login casing varies; normalize to preserve verdicts and deduplicate reviewers.
   const outcomeByLogin = new Map(
     reviewOutcomes.flatMap((entry) =>

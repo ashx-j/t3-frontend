@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  PeerLinkClientPairingResult,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { PeerLinkClientPairingResult } from "@t3tools/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -252,6 +251,14 @@ function includesHistoryAnchor(rows: ReadonlyArray<HistoryAnchor>, anchor: Histo
   );
 }
 
+/** The held snapshot, which now comes from the copy that confirmed it, or from no copy. */
+function confirmed(
+  { copyId: _, ...snapshot }: NonNullable<LinkedThreadView["snapshot"]>,
+  { copyId }: Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "synchronized" }>,
+) {
+  return copyId === undefined ? snapshot : { ...snapshot, copyId };
+}
+
 /** A linked thread as its view holds it: the thread's own stream, reduced as any thread's is. */
 export interface LinkedThreadView {
   readonly thread: ThreadStreamState;
@@ -428,7 +435,8 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
               Stream.map((item): StreamUpdate => {
                 // Only the first item can confirm the cache. Use the normal snapshot reducer
                 // so the view restores older rows, message records and the paging cursor.
-                const next = item.kind === "synchronized" && cached ? cached : item;
+                const next =
+                  item.kind === "synchronized" && cached ? confirmed(cached, item) : item;
                 cached = null;
                 return { kind: "item", attempt: resync, item: next };
               }),
