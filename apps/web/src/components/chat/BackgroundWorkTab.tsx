@@ -1,7 +1,5 @@
-import type {
-  OrchestrationV2PendingBackgroundTask,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";

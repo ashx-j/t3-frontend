@@ -4,10 +4,10 @@ import type {
   ContextMenuOptions,
   ContextMenuSource,
   LocalApi,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { getMessages, msg } from "gt-react";
 
-import { isWebUrl } from "./browser/webUrl";
+import { isWebUrl } from "@t3tools/shared/url";
 import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
@@ -67,13 +67,6 @@ export function createLocalApi(): LocalApi {
         options?: ContextMenuOptions,
       ): Promise<T | null> => {
         const m = await getMessages();
-        if (
-          options?.look !== "panel" &&
-          window.desktopBridge &&
-          window.desktopBridge.getClientPlatform() !== "darwin"
-        ) {
-          return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
-        }
         return showContextMenuFallback(items, position, source, m, options?.look);
       },
       close: async () => {

@@ -8,7 +8,7 @@ const PANEL_MENU_WIDTH_CLASS = {
 };
 
 const PANEL_MENU_ROW_CLASS =
-  "flex h-6.5 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-left font-sans text-[13px] leading-none outline-none pointer-coarse:h-11 pointer-coarse:gap-3 pointer-coarse:px-2.5 pointer-coarse:text-[15px] disabled:pointer-events-none disabled:opacity-40 data-disabled:pointer-events-none data-disabled:opacity-40";
+  "flex h-6.5 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-left font-sans text-[13px] leading-none outline-none pointer-coarse:h-11 pointer-coarse:gap-3 pointer-coarse:px-2.5 pointer-coarse:text-[15px] disabled:pointer-events-none disabled:opacity-40 data-disabled:pointer-events-none data-disabled:opacity-40 forced-colors:focus:outline-2 forced-colors:focus:outline-solid forced-colors:focus:-outline-offset-2";
 
 const PANEL_MENU_ROW_TONE_CLASS = {
   default:

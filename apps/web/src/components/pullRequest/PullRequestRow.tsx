@@ -1,4 +1,4 @@
-import type { PullRequestAction } from "@t3tools/contracts";
+import type { PullRequestAction } from "@t3tools/contracts/pullRequest";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -266,7 +266,7 @@ function PullRequestRowImpl({
               />
             </>
           }
-          metaClassName="@container/pr-row-meta mt-0.5 gap-2.5 text-xs"
+          metaClassName="@container/pr-row-meta container-unskipped mt-0.5 gap-2.5 text-xs"
           meta={
             <>
               {matchedElsewhere ? (
@@ -323,7 +323,9 @@ function PullRequestRowImpl({
                 <span className="min-w-0 shrink truncate">{entry.repository}</span>
               ) : null}
               {environmentLabel ? (
-                <span className="min-w-0 max-w-32 truncate">{environmentLabel}</span>
+                <span dir="auto" className="min-w-0 max-w-32 truncate">
+                  {environmentLabel}
+                </span>
               ) : null}
               <PullRequestRowLabels labels={entry.labels} />
             </>

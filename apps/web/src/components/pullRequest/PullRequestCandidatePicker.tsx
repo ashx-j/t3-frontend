@@ -108,7 +108,7 @@ export function PullRequestCandidatePicker<T>({
           <Button
             size={text ? "xs" : "icon-xs"}
             variant={text ? "dashed" : "ghost"}
-            {...(text ? { "aria-description": label } : { "aria-label": label })}
+            aria-label={label}
           >
             {icon}
             {text}
