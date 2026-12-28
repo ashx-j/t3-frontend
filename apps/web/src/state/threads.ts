@@ -4,7 +4,13 @@ import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@t3tools/client-runtime/state/connections";
+import { createCopiedThreadAtoms } from "@t3tools/client-runtime/boat/copied-threads";
+import {
+  createSentThreadAtoms,
+  createThreadPresenceAtoms,
+} from "@t3tools/client-runtime/boat/thread-sends";
 import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -28,10 +34,12 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
+import { arrivedThreadsAtom, lostThreadsAtom, threadSends } from "../boat/threadSends";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { awaitSleepingMachine } from "./machineSleep";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
@@ -44,12 +52,37 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
+export const sentThreads = createSentThreadAtoms({
+  sends: threadSends,
+  snapshotAtom: threadFamilies.snapshotAtom,
+  shellStatusAtom: environmentShell.statusAtom,
+  threadFamilyAtom: threadFamilies.familyAtom,
+  presenceAtom: createThreadPresenceAtoms(connectionAtomRuntime, environmentShell.stateAtom),
+  arrivedAtom: arrivedThreadsAtom,
+  lostAtom: lostThreadsAtom,
+});
+const threadCommands = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
+  sentThreads.snapshotAtom,
   environmentShell.commandHistoryAtom,
+  sentThreads.awayThreadAtom,
+  (environmentId) =>
+    Effect.flatMap(
+      Effect.promise(() => awaitSleepingMachine(environmentId)),
+      (failure) => (failure === null ? Effect.void : Effect.failCause(failure.cause)),
+    ),
 );
-const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
+const environmentThreads = createCopiedThreadAtoms({
+  copyAtom: threadSends.copyAtom,
+  connectionStateAtom: threadSends.connectionStateAtom,
+  stateAtom: createEnvironmentThreadStateAtoms(connectionAtomRuntime).stateAtom,
+  peerLinks: createPeerLinkEnvironmentAtoms(connectionAtomRuntime),
+});
+export const openThreadCopyAtom = environmentThreads.openCopyAtom;
+export const threadEnvironment = {
+  ...threadCommands,
+  loadEarlierHistory: environmentThreads.loadsEarlierHistory(threadCommands.loadEarlierHistory),
+};
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
@@ -87,8 +120,8 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 };
 
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  catalogValueAtom: threadSends.catalogValueAtom,
+  connectionPhaseAtom: sentThreads.withoutStartingVms(environmentPresentations.connectionPhaseAtom),
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,

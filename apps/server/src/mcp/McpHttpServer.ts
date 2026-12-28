@@ -94,6 +94,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
+import { CloudThreadToolkit } from "./toolkits/cloudThread/tools.ts";
+import * as CloudThreadHandlers from "./toolkits/cloudThread/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -344,11 +346,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      boatKey: settings.boat.apiKey !== "",
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      boatKey: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -474,6 +478,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
     const { agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { boatKey } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -491,6 +496,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      boatKey,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1699,6 +1705,11 @@ export const layerProjectRegistration = servedToolkitRegistration(
   ProjectHandlers.layer,
 );
 
+const layerCloudThreadToolkit = servedToolkitRegistration(
+  CloudThreadToolkit,
+  CloudThreadHandlers.layer,
+);
+
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = servedToolkitRegistration(
   FeedbackToolkit,
@@ -1777,6 +1788,7 @@ export const layerTools = Layer.mergeAll(
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  layerCloudThreadToolkit,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,

@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -28,6 +29,8 @@ import {
   type ConnectionAttemptError,
   type ConnectionTarget,
   ConnectionTransientError,
+  isMachineResting,
+  type MachineSleep,
   type NetworkStatus,
   NO_REFUSED_ROUTES,
   type PreparedConnection,
@@ -358,6 +361,11 @@ export class EnvironmentSupervisor extends Context.Service<
     /** Verifies the live session's HTTP origin and switches to a ready alternate route if it stopped answering. */
     readonly checkHttpOrigin?: Effect.Effect<void>;
     readonly updateEntry?: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
+    readonly updateSleep?: (
+      change: (current: MachineSleep | undefined) => MachineSleep | undefined,
+    ) => Effect.Effect<void>;
+    /** Asks for a machine that can sleep. Only for something the user did, never for a reconnect. */
+    readonly wake?: (options?: { readonly evenFailed?: boolean }) => Effect.Effect<void>;
     /**
      * Resolves once the supervisor is torn down (environment replaced or removed). `state` keeps
      * its last phase then, since publishing one would show the environment as switched off.
@@ -812,10 +820,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   let confirmedResumes = 0;
   // These and `reportProgress` are untraced: they run per event inside the attempt's span, and
   // a traced call captures a stack each time.
+  let sleep: MachineSleep | undefined;
   const setState = (next: SupervisorConnectionState) =>
     setIfChanged(
       state,
-      confirmedResumes === 0 ? next : { ...next, confirmedResumes },
+      {
+        ...next,
+        ...(confirmedResumes === 0 ? {} : { confirmedResumes }),
+        ...(sleep === undefined ? {} : { sleep }),
+      },
       sameConnectionState,
     );
   const confirmResume = Effect.suspend(() => {
@@ -1829,7 +1842,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // The platform's offline report can stay wrong after the network is back,
       // so an explicit retry still tries instead of waiting for it to change.
       const ignoreOffline = replacing || retryRequested;
-      if (currentIntent.network === "offline" && !ignoreOffline) {
+      if ((currentIntent.network === "offline" || isMachineResting(sleep)) && !ignoreOffline) {
         yield* clearLease;
         yield* setState(offlineState(currentIntent, generation, failureCount + 1, latestFailure));
         const applicationActivated = yield* waitForSignal;
@@ -2110,6 +2123,32 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const updateEntry = (next: ConnectionCatalogEntry) => Ref.set(currentEntry, next);
 
+  const updateSleep = (change: (current: MachineSleep | undefined) => MachineSleep | undefined) =>
+    Effect.suspend(() => {
+      const next = change(sleep);
+      if (next === undefined || Equal.equals(next, sleep)) return Effect.void;
+      const rested = isMachineResting(sleep);
+      sleep = next;
+      return SubscriptionRef.update(state, (current) => ({ ...current, sleep: next })).pipe(
+        Effect.andThen(rested && !isMachineResting(next) ? retryNow : Effect.void),
+      );
+    });
+
+  const wake = ({ evenFailed = false }: { readonly evenFailed?: boolean } = {}) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((at) =>
+        updateSleep(
+          (current) =>
+            current && {
+              ...current,
+              problem: null,
+              wakeProblem: null,
+              wakeRequest: { at, evenFailed },
+            },
+        ),
+      ),
+    );
+
   return EnvironmentSupervisor.of({
     target,
     state,
@@ -2121,6 +2160,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     retryNow,
     checkHttpOrigin,
     updateEntry,
+    updateSleep,
+    wake,
     closed: Deferred.await(closed),
   });
 });

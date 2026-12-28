@@ -2,6 +2,7 @@ import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as ThreadVmLocalWork from "../boat/ThreadVmLocalWork.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
@@ -373,6 +374,7 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const threadVmLocalWork = yield* ThreadVmLocalWork.ThreadVmLocalWork;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1066,6 +1068,9 @@ const make = Effect.gen(function* () {
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
         createdBranch = branch;
+        yield* threadVmLocalWork
+          .restore({ threadId, worktreePath })
+          .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,

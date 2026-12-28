@@ -1530,6 +1530,14 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+const BoatSetupCommands = TrimmedString.check(Schema.isMaxLength(20_000));
+
+export const BoatSettings = Schema.Struct({
+  apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** One shell command per line. They install the user's tools on the template at each setup. */
+  setupCommands: BoatSetupCommands.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
@@ -1593,6 +1601,8 @@ export const ServerSettings = Schema.Struct({
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
     ),
   ),
+  /** The user's account on boat.dev, where cloud threads run. */
+  boat: BoatSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),
   ),
@@ -1870,6 +1880,7 @@ const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "storageCleanup",
   "agentFeedback",
   "cloudSpeechCredentials",
+  "boat",
   "observability",
   "sourceControlWritingStyle",
 ]);
@@ -2408,6 +2419,12 @@ export const ServerSettingsPatch = Schema.Struct({
       elevenlabs: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
+  boat: Schema.optionalKey(
+    Schema.Struct({
+      apiKey: Schema.optionalKey(SettingsSecretValue),
+      setupCommands: Schema.optionalKey(BoatSetupCommands),
+    }),
+  ),
   speechModelId: Schema.optionalKey(Schema.String),
   speechAcceleration: Schema.optionalKey(SpeechAcceleration),
   speechModelUnloadTimeout: Schema.optionalKey(SpeechModelUnloadTimeout),
@@ -2625,6 +2642,8 @@ export function requiredScopesForServerSettingsPatch(
       changesSettings = true;
     }
   }
+  // The key decides whose VMs get the user's messages and work.
+  if (patch.boat?.apiKey !== undefined) changesProviders = true;
   // A reference can name any secret the store holds; choosing where one goes is provider authority.
   if (containsSecretReference(patch)) changesProviders = true;
   // Removing a secret provider also clears the settings fields that read from it.
@@ -2644,7 +2663,9 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(carriesProjectScripts(patch) || patch.boat?.setupCommands !== undefined
+      ? [AuthOrchestrationOperateScope]
+      : []),
   ];
 }
 

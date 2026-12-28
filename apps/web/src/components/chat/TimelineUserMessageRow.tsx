@@ -59,6 +59,7 @@ import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { VmOnly } from "../../boat/VmOnly";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
@@ -1425,6 +1426,9 @@ function UserTimelineRow({
           </div>
         ) : null}
       </div>
+      {userFiles.length > 0 || userImages.some(({ previewUrl }) => !previewUrl) ? (
+        <VmOnly environmentId={ctx.activeThreadEnvironmentId} className="me-1" />
+      ) : null}
       {note ? (
         <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
           {footerActions}

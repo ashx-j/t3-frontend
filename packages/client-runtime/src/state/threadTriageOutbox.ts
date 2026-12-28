@@ -59,6 +59,19 @@ function seenState(thread: OrchestrationV2ThreadShell, withOrder = true) {
   ]);
 }
 
+export type TriageType = PendingThreadTriage["action"]["type"];
+
+/** What a change takes the place of. A settle replaces everything. */
+const replaces: Record<Exclude<TriageType, "settle">, ReadonlyArray<TriageType>> = {
+  snooze: ["snooze", "unsnooze"],
+  unsnooze: ["snooze", "unsnooze"],
+  unsettle: ["settle", "unsettle"],
+};
+
+/** Whether `next` can wait where `waiting` does. Otherwise the server has to get both, in order. */
+export const replacesTriage = (next: TriageType, waiting: TriageType) =>
+  next === "settle" || replaces[next].includes(waiting);
+
 const sameEntries = (a: PendingThreadTriages, b: PendingThreadTriages) =>
   a.length === b.length && a.every((entry, index) => entry.commandId === b[index]!.commandId);
 
@@ -71,17 +84,53 @@ function reuseEntries(current: PendingThreadTriages, stored: PendingThreadTriage
   });
 }
 
+export const triageUpdate = (action: PendingThreadTriage["action"]) => {
+  switch (action.type) {
+    case "settle":
+      return ThreadShellUpdates.settle;
+    case "snooze":
+      return ThreadShellUpdates.snooze(action);
+    case "unsettle":
+      return ThreadShellUpdates.unsettle({ reason: "user" });
+    case "unsnooze":
+      return ThreadShellUpdates.unsnooze;
+  }
+};
+
 /** The queued action as seen before the server took it; the thread itself when it cannot apply. */
 const applyQueuedTriage = (
   thread: OrchestrationV2ThreadShell,
   action: PendingThreadTriage["action"],
   queuedAt: DateTime.Utc,
-) =>
-  (action.type === "settle" ? ThreadShellUpdates.settle : ThreadShellUpdates.snooze(action))(
-    thread,
-    queuedAt,
-    false,
-  );
+) => triageUpdate(action)(thread, queuedAt, false);
+
+/** Whether the thread is as it was at `knownAt`, for all that the user would sort it by. */
+const isUnchangedSince = (thread: OrchestrationV2ThreadShell, knownAt: DateTime.Utc) =>
+  thread.activeRunId === null &&
+  [
+    thread.latestRunCompletedAt,
+    thread.settledAt,
+    thread.unsettledAt,
+    thread.snoozedAt,
+    thread.pinnedAt,
+  ].every((at) => at == null || DateTime.isLessThanOrEqualTo(at, knownAt));
+
+/** Whether a change was made against the thread as it is, so that nothing newer speaks against it. */
+const isCurrent = (thread: OrchestrationV2ThreadShell, { knownAt, seen }: PendingThreadTriage) =>
+  // A change stored before order keys were compared has none, so it matches without them.
+  knownAt === undefined
+    ? seenState(thread) === seen || seenState(thread, false) === seen
+    : isUnchangedSince(thread, knownAt);
+
+/** A thread as the user sees it while its machine is away, which another machine can have told. */
+export interface AwayThread {
+  readonly thread: OrchestrationV2ThreadShell;
+  readonly knownAt: DateTime.Utc;
+}
+
+/** Whether every change of where the thread is listed can wait on the device. */
+export const canQueueTriages = ({ thread }: AwayThread) =>
+  applyQueuedTriage(thread, { type: "settle" }, thread.updatedAt) !== thread;
 
 /** The snapshot with the environment's queued changes; the snapshot itself when there are none. */
 export function applyQueuedTriages(
@@ -95,6 +144,7 @@ export function applyQueuedTriages(
     threads: snapshot.threads.map((thread) => {
       const entry = byThread.get(thread.id);
       if (entry === undefined) return thread;
+      if (entry.knownAt !== undefined && !isUnchangedSince(thread, entry.knownAt)) return thread;
       return ThreadShellUpdates.applyOnce(entry, thread, (row) =>
         applyQueuedTriage(row, entry.action, entry.queuedAt),
       );
@@ -153,6 +203,24 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
         ),
       ),
     );
+  /** Sends the change that `next` cannot take the place of. A failure shows when `next` goes too. */
+  const sendBlocking = Effect.fnUntraced(function* (
+    thread: ScopedThreadRef,
+    next: TriageType,
+    away: AwayThread | undefined,
+  ) {
+    const waiting = yield* pendingFor(thread);
+    if (waiting === undefined) return undefined;
+    const { snapshot } = yield* shellState(thread.environmentId);
+    const row = Option.getOrNull(snapshot)?.threads.find(({ id }) => id === thread.threadId);
+    const isOutdated = [row, away?.thread].some(
+      (known) => known !== undefined && !isCurrent(known, waiting),
+    );
+    if (!isOutdated && !replacesTriage(next, waiting.action.type)) {
+      yield* Effect.ignore(input.send(waiting));
+    }
+    return waiting.commandId;
+  });
   /** Never fails: a change that stays stored is judged again on the next synchronized shell. */
   const forget = (commandId: CommandId | undefined) =>
     commandId === undefined
@@ -204,8 +272,7 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
           const thread = find(family?.value ?? current);
           if (
             thread !== undefined &&
-            // A change stored before order keys were compared has none, so it matches without them.
-            (seenState(thread) === entry.seen || seenState(thread, false) === entry.seen) &&
+            isCurrent(thread, entry) &&
             applyQueuedTriage(thread, entry.action, yield* DateTime.now) !== thread
           ) {
             let present = false;
@@ -307,13 +374,15 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     thread: OrchestrationV2ThreadShell,
     action: PendingThreadTriage["action"],
     queuedAt: DateTime.Utc,
+    knownAt: DateTime.Utc | undefined,
   ) {
     const commandId = CommandId.make(yield* random.uuidV4());
     const stored = yield* update((current) => {
       const sameThread = (entry: PendingThreadTriage) =>
         entry.environmentId === environmentId && entry.threadId === thread.id;
+      const prior = current.find(sameThread)?.action.type;
       // One change per thread. A snooze cannot replace a settle, which online it keeps.
-      return action.type === "snooze" && current.find(sameThread)?.action.type === "settle"
+      return prior !== undefined && !replacesTriage(action.type, prior)
         ? current
         : [
             ...current.filter((entry) => !sameThread(entry)),
@@ -324,6 +393,7 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
               action,
               queuedAt,
               seen: seenState(thread),
+              ...(knownAt === undefined ? {} : { knownAt }),
               attempted: current.some(
                 (entry) =>
                   sameThread(entry) &&
@@ -336,16 +406,48 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     return stored.some((entry) => entry.commandId === commandId) ? commandId : undefined;
   });
 
-  /** Sends `send`, or queues the action on the device when its environment is not connected. */
+  /** The sequence to answer with once the change waits on the device, or undefined if it cannot. */
+  const keepOnDevice = Effect.fn("ThreadTriageOutbox.keepOnDevice")(function* (
+    environmentId: EnvironmentId,
+    row: OrchestrationV2ThreadShell,
+    action: PendingThreadTriage["action"],
+    knownAt?: DateTime.Utc,
+  ) {
+    const queuedAt = yield* DateTime.now;
+    if (applyQueuedTriage(row, action, queuedAt) === row) return undefined;
+    const queued = yield* Effect.exit(queue(environmentId, row, action, queuedAt, knownAt));
+    if (Exit.isFailure(queued) || queued.value === undefined) return undefined;
+    // If the shell turned live before this local write landed, wake its replay now.
+    const restarts = replayRestarts.get(environmentId);
+    if (restarts !== undefined && replayed.get(environmentId)?.has(queued.value) !== true) {
+      yield* SubscriptionRef.update(restarts, (count) => count + 1);
+    }
+    const { snapshot } = yield* shellState(environmentId);
+    return { sequence: Option.getOrNull(snapshot)?.snapshotSequence ?? 0 };
+  });
+
+  /**
+   * Sends `send`, or queues the action on the device when its environment is not connected. With
+   * `away` it queues at once, because a send could wake the machine.
+   */
   const queueWhenOffline = Effect.fn("ThreadTriageOutbox.queueWhenOffline")(function* <
     A extends { readonly sequence: number },
     E,
     R,
-  >(thread: ScopedThreadRef, action: PendingThreadTriage["action"], send: Effect.Effect<A, E, R>) {
+  >(
+    thread: ScopedThreadRef,
+    action: PendingThreadTriage["action"],
+    send: Effect.Effect<A, E, R>,
+    away?: AwayThread,
+  ) {
+    if (away !== undefined) {
+      const kept = yield* keepOnDevice(thread.environmentId, away.thread, action, away.knownAt);
+      if (kept !== undefined) return kept;
+    }
     // Read before sending: the change is judged against what the user saw when acting.
     const snapshot = Option.getOrNull((yield* shellState(thread.environmentId)).snapshot);
     const row = snapshot?.threads.find((candidate) => candidate.id === thread.threadId);
-    const priorCommandId = (yield* pendingFor(thread))?.commandId;
+    const priorCommandId = yield* sendBlocking(thread, action.type, away);
     return yield* send.pipe(
       // The server now has a newer decision than the action queued before this send.
       Effect.tap(() => forget(priorCommandId)),
@@ -353,25 +455,11 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
         (error): error is E & EnvironmentRpcUnavailableError => isUnavailable(error),
         (unavailable) =>
           Effect.gen(function* () {
-            const queuedAt = yield* DateTime.now;
-            if (
-              snapshot === null ||
-              row === undefined ||
-              applyQueuedTriage(row, action, queuedAt) === row
-            ) {
-              return yield* unavailable;
-            }
-            const queued = yield* Effect.exit(queue(thread.environmentId, row, action, queuedAt));
-            if (Exit.isFailure(queued) || queued.value === undefined) return yield* unavailable;
-            // If the shell turned live before this local write landed, wake its replay now.
-            const restarts = replayRestarts.get(thread.environmentId);
-            if (
-              restarts !== undefined &&
-              replayed.get(thread.environmentId)?.has(queued.value) !== true
-            ) {
-              yield* SubscriptionRef.update(restarts, (count) => count + 1);
-            }
-            return { sequence: snapshot.snapshotSequence };
+            const kept =
+              row === undefined
+                ? undefined
+                : yield* keepOnDevice(thread.environmentId, row, action);
+            return kept ?? (yield* unavailable);
           }),
       ),
     );
@@ -380,7 +468,8 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
   /**
    * Removes matching queued changes from storage first so replay skips them; offline, a change
    * never attempted on the wire returns `cancelledOnDevice`. Once attempted or while live, the
-   * server is asked too (after any send already in the thread's lane).
+   * server is asked too (after any send already in the thread's lane). With `away`, undoing what
+   * the server already has waits on the device as well.
    */
   const cancelQueued = Effect.fn("ThreadTriageOutbox.cancelQueued")(function* <
     A extends { readonly sequence: number },
@@ -388,8 +477,9 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     R,
   >(
     thread: ScopedThreadRef,
-    cancels: PendingThreadTriage["action"]["type"],
+    cancels: "settle" | "snooze",
     send: Effect.Effect<A, E, R>,
+    away?: AwayThread,
   ) {
     const live = (yield* shellState(thread.environmentId)).status === "live";
     const isTarget = (entry: PendingThreadTriage) =>
@@ -406,8 +496,22 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
       return stored.filter((entry) => !isTarget(entry));
     });
     const cancelledOnDevice = removed && !attempted;
+    const isApplied =
+      cancels === "settle"
+        ? away?.thread.settledOverride === "settled"
+        : away?.thread.snoozedUntil != null;
+    const undo = cancels === "settle" ? "unsettle" : "unsnooze";
+    if (away !== undefined && isApplied && !attempted) {
+      const kept = yield* keepOnDevice(
+        thread.environmentId,
+        away.thread,
+        { type: undo },
+        away.knownAt,
+      );
+      if (kept !== undefined) return kept;
+    }
     if (cancelledOnDevice && !live) return CANCELLED_ON_DEVICE;
-    const priorCommandId = (yield* pendingFor(thread))?.commandId;
+    const priorCommandId = yield* sendBlocking(thread, undo, away);
     return yield* send.pipe(
       Effect.tap(() => forget(priorCommandId)),
       // Only a never-sent entry can be treated as cancelled when the send cannot reach the server.

@@ -324,6 +324,7 @@ const PROMPT_REFUSAL_TAGS = [
   "ClaudeAppendSystemPromptFileError",
   "ClaudeAppendSystemPromptMissingValueError",
   "ClaudeSettingsLaunchArgError",
+  "ClaudeRulesUnreadableError",
   "ClaudeMcpRegistrationTimeoutError",
 ] as const;
 

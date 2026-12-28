@@ -45,7 +45,7 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentIdentities, useOwnMachineIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -170,7 +170,7 @@ it("hides and restores an environment's threads and drafts from the project pick
   useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
   const local = project("web");
   const remote = { ...project("api"), environmentId: EnvironmentId.make("remote") };
-  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+  vi.mocked(useOwnMachineIdentities).mockReturnValue([
     { environmentId: local.environmentId, label: "Laptop" },
     { environmentId: remote.environmentId, label: "Studio" },
   ]);
@@ -179,7 +179,7 @@ it("hides and restores an environment's threads and drafts from the project pick
     threadShell(local.id, 0),
     { ...threadShell(remote.id, 1), environmentId: remote.environmentId },
   ]);
-  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  stack.defer(() => vi.mocked(useOwnMachineIdentities).mockRestore());
   stack.defer(() => vi.mocked(useProjects).mockRestore());
   stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
   const draftId = DraftId.make("studio-draft");
@@ -218,13 +218,13 @@ it("offers a way back when the environment filter hides every thread", async () 
     sidebarProjectScopeKeys: [],
     sidebarExcludedEnvironmentIds: [local.environmentId],
   });
-  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+  vi.mocked(useOwnMachineIdentities).mockReturnValue([
     { environmentId: local.environmentId, label: "Laptop" },
     { environmentId: remote.environmentId, label: "Studio" },
   ]);
   vi.mocked(useProjects).mockReturnValue([local, remote]);
   vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(local.id, 0)]);
-  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  stack.defer(() => vi.mocked(useOwnMachineIdentities).mockRestore());
   stack.defer(() => vi.mocked(useProjects).mockRestore());
   stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
 

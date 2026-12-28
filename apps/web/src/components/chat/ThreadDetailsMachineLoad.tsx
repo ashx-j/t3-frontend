@@ -162,7 +162,7 @@ export function ThreadDetailsMachineLoad({
     pressures.get(environmentId),
   );
   const connected = useAtomValue(
-    environmentPresentations.presentationsAtom,
+    environmentPresentations.allPresentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
   // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges

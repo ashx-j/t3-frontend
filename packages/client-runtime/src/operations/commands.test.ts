@@ -47,6 +47,7 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
   type PreparedConnection,
+  type MachineSleep,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -721,6 +722,86 @@ describe("V2 environment commands", () => {
         "command-host-gone-false",
         "command-host-gone-true",
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("wakes a machine that keeps falling asleep twice for a lost message", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const fake = yield* makeSupervisor({ commands, projects: [] });
+      const healthySession = Option.getOrThrow(yield* SubscriptionRef.get(fake.session));
+      const asleep = {
+        power: "asleep",
+        problem: null,
+        wakeProblem: null,
+        wakeRequest: null,
+      } as const;
+      const setSleep = (sleep: MachineSleep) =>
+        SubscriptionRef.update(fake.state, (current) => ({ ...current, sleep }));
+      let wakes = 0;
+      const supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"] = {
+        ...fake,
+        updateSleep: (change) =>
+          SubscriptionRef.get(fake.state).pipe(
+            Effect.flatMap(({ sleep }) => {
+              const next = change(sleep);
+              return next === undefined ? Effect.void : setSleep(next);
+            }),
+          ),
+        wake: () =>
+          Effect.suspend(() => {
+            wakes += 1;
+            return setSleep({ ...asleep, power: "waking" }).pipe(Effect.andThen(setSleep(asleep)));
+          }),
+      };
+      yield* setSleep({ ...asleep, power: "awake" });
+      yield* SubscriptionRef.set(
+        fake.session,
+        Option.some({
+          ...healthySession,
+          client: {
+            ...healthySession.client,
+            [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: () =>
+              SubscriptionRef.set(fake.session, Option.none()).pipe(
+                Effect.andThen(setSleep(asleep)),
+                Effect.andThen(
+                  new RpcClientError.RpcClientError({
+                    reason: new RpcClientError.RpcClientDefect({
+                      message: "socket closed",
+                      cause: new Error("socket closed"),
+                    }),
+                  }),
+                ),
+              ),
+          } as unknown as WsRpcProtocolClient,
+        }),
+      );
+      const send = yield* startThreadTurn({
+        commandId: CommandId.make("command-sleeper"),
+        threadId: v2ThreadId,
+        message: {
+          messageId: MessageId.make("message-sleeper"),
+          role: "user",
+          text: "hello",
+          attachments: [],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkChild,
+      );
+      yield* SubscriptionRef.changes(fake.state).pipe(
+        Stream.takeUntil(({ sleep }) => sleep?.wakeProblem != null),
+        Stream.runDrain,
+      );
+      expect(wakes).toBe(2);
+      expect(send.pollUnsafe()).toBeUndefined();
+
+      // The user tries again, and this time the machine stays on.
+      yield* SubscriptionRef.set(fake.session, Option.some(healthySession));
+      yield* Fiber.join(send);
+      expect(commands.map((command) => command.commandId)).toEqual(["command-sleeper"]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

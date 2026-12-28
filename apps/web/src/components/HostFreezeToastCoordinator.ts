@@ -14,7 +14,8 @@ export function startHostFreezeToasts(m: MessageResolver): () => void {
     (configs) => {
       for (const [environmentId, config] of configs) {
         const stall = config.lastEventLoopStall;
-        if (stall === undefined) continue;
+        // A VM that wakes from sleep looks like one that hung.
+        if (stall === undefined || config.environment.capabilities.threadMachine) continue;
         const key = `${environmentId}:${stall.detectedAt}`;
         if (shown.has(key)) continue;
         shown.add(key);

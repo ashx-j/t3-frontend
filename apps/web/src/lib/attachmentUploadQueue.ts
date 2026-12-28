@@ -37,6 +37,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
+import { readCanOperateThreads } from "../state/threadPermission";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 import { forgetVoiceRecording, readVoiceRecording } from "./voiceRecordingStore";
@@ -185,9 +186,6 @@ function uploadBytes(input: {
   });
 }
 
-const canOperate = (environmentId: EnvironmentId) =>
-  readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-
 const uploadFailureReason = (reasonMessage: string) => ({
   reason: reasonMessage,
   reasonMessage,
@@ -208,7 +206,7 @@ const failUpload = (job: UploadJob, reasonMessage: string | Msg, attachmentId?: 
 
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
-  if (!canOperate(job.environmentId)) {
+  if (!readCanOperateThreads(job.environmentId)) {
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }
   let file = job.image.file;
@@ -271,7 +269,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     file = yield* Effect.promise(() => readVoiceRecording(job.image));
   }
   if (!file) return yield* failUpload(job, msg("Original file is no longer available"));
-  if (!canOperate(job.environmentId)) {
+  if (!readCanOperateThreads(job.environmentId)) {
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }
 
@@ -289,7 +287,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       sizeBytes: file.size,
     },
     resolveUploadUrl: (relativeUrl) => {
-      if (!canOperate(job.environmentId)) return null;
+      if (!readCanOperateThreads(job.environmentId)) return null;
       const connection = readPreparedConnection(job.environmentId);
       return connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
     },
@@ -337,7 +335,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     result.step === "mint"
       ? msg("Upload could not start")
       : result.step === "resolve-url"
-        ? canOperate(job.environmentId)
+        ? readCanOperateThreads(job.environmentId)
           ? msg("Not connected")
           : msg("This connection cannot upload attachments.")
         : result.error instanceof Error
@@ -387,7 +385,7 @@ export function startAttachmentUpload(input: {
   readonly draftTarget?: ComposerThreadTarget;
   readonly force?: boolean;
 }): void {
-  if (!canOperate(input.environmentId)) return;
+  if (!readCanOperateThreads(input.environmentId)) return;
   const existingHold = heldUploads.get(input.image.id);
   if (existingHold?.job.environmentId === input.environmentId) {
     return;
@@ -546,7 +544,7 @@ export function retryAttachmentUpload(input: {
   readonly image: ComposerImageAttachment | ComposerFileAttachment;
   readonly draftTarget?: ComposerThreadTarget;
 }): void {
-  if (!canOperate(input.environmentId)) return;
+  if (!readCanOperateThreads(input.environmentId)) return;
   const previous = readAttachmentUpload(input.image.id);
   const held = heldUploads.get(input.image.id);
   cancelAttachmentUpload(input.image.id);
@@ -561,6 +559,22 @@ export function retryAttachmentUpload(input: {
     clearUploadState(input.image.id);
   }
   startAttachmentUpload(input);
+}
+
+/** Starts the uploads of a message that is about to go out, and those that failed once more. */
+export function startMessageUploads(input: {
+  readonly environmentId: EnvironmentId;
+  readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+  readonly draftTarget: ComposerThreadTarget;
+}): void {
+  const { images, ...target } = input;
+  for (const image of images) {
+    const upload =
+      readAttachmentUpload(image.id)?.status === "failed"
+        ? retryAttachmentUpload
+        : startAttachmentUpload;
+    upload({ ...target, image });
+  }
 }
 
 /** Verifies uploads before stash restore; pending uploads expire after 24 hours. */

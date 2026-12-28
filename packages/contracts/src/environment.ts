@@ -132,6 +132,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectMcpServerEdits: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
+  /** Can hold a Boat API key and start cloud threads. Serves the `boat.` methods. */
+  boat: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),
@@ -289,6 +291,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  /** This machine is the VM of one cloud thread. Clients show the thread and leave the machine out of lists. */
+  threadMachine: Schema.optionalKey(Schema.Boolean),
 });
 export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabilities.Type;
 

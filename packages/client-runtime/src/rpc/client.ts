@@ -18,6 +18,7 @@ import {
   type ClientGuardedRpcTag,
 } from "@t3tools/contracts/clientRpcPermissions";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -92,6 +93,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeVcsBranch
   | typeof WS_METHODS.subscribeWorktreeSetup
   | typeof WS_METHODS.subscribeProjectClones
+  | typeof BOAT_WS_METHODS.subscribe
+  | typeof BOAT_WS_METHODS.subscribeThreadCopies
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve;
 

@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { ownMachineLinks } from "@t3tools/client-runtime/boat/thread-machines";
 import {
   linkableMachines,
   linkedEnvironmentName,
@@ -68,7 +69,7 @@ export function useLinkedEnvironments(
     peerLinkEnvironment.refreshNamesLacking(registry, queried, [wanted]);
   }, [registry, queried, wanted]);
   return linkedEnvironmentNames({
-    links: offered ? (links.data?.links ?? []) : [],
+    links: offered ? ownMachineLinks(links.data?.links ?? []) : [],
     environments: identities,
   });
 }
@@ -98,7 +99,7 @@ export function useLinkedEnvironmentLabel(
   }, [registry, queried, targetEnvironmentId]);
   if (!active) return undefined;
   return linkedEnvironmentName({
-    links: links.data?.links ?? [],
+    links: ownMachineLinks(links.data?.links ?? []),
     environmentId: targetEnvironmentId,
     localLabel,
   });

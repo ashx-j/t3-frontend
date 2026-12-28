@@ -21,6 +21,7 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useCanOperateThreads, useIsMachineAway } from "../../state/machineSleep";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -37,7 +38,7 @@ import {
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type {
   EnvironmentId,
   ProjectId,
@@ -379,11 +380,11 @@ import type { TimelineScrollKey } from "./pageScrollController";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { readHostEnvironmentId } from "../../state/primaryEnvironment";
 import {
-  readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
   usePreparedConnection,
 } from "../../state/session";
+import { readCanOperateThreads } from "../../state/threadPermission";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
 import {
@@ -1185,6 +1186,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const [savingKeys, setSavingKeys] = useState(false);
   const savingRef = useRef(false);
+  const isMachineAway = useIsMachineAway(environmentId);
   const attachmentBlockReason =
     (keys.length
       ? duplicateNames
@@ -1202,9 +1204,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? needsReattachFileCount === 1
           ? gt`Attach the interrupted file again or remove it`
           : gt`Attach the interrupted files again or remove them`
-        : // A plain send waits for its uploads. Answers and approval redirects need them first.
-          questionAttachmentTarget ||
-            pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
+        : // A plain send waits for its uploads. Answers and approval redirects need them first, but
+          // the send starts them on a machine that sleeps.
+          !isMachineAway &&
+            (questionAttachmentTarget ||
+              pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId)))
           ? attachmentUploadBlockReason(
               {
                 imageIds: [...composerImages, ...composerFiles].map((attachment) => attachment.id),
@@ -1244,6 +1248,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
   const navigate = useNavigate();
 
+  // Not `canOperateThread`, which is also true for a thread whose VM cannot take a file yet.
+  const canUpload = useCanOperateThreads(environmentId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores saved voice recordings from IndexedDB and starts or releases server attachment uploads as upload capability, limits and draft attachments change
   useEffect(() => {
     let cancelled = false;
@@ -1271,7 +1277,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return cancel;
     }
-    if (!canOperateThread) return cancel;
+    // Typing or sending wakes a machine. A file that a reload puts back into the composer does not.
+    if (!canUpload || isMachineAway) return cancel;
     const fitsLimit = (file: ComposerFileAttachment) =>
       fileFitsUploadLimit(file, maxFileAttachmentBytes, environmentId);
     const invalidFiles = composerFiles.filter((file) => !fitsLimit(file));
@@ -1294,10 +1301,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, [
     attachmentUploadsCapabilityKnown,
     attachmentDraftTarget,
-    canOperateThread,
+    canUpload,
     composerFiles,
     composerImages,
     environmentId,
+    isMachineAway,
     maxFileAttachmentBytes,
     restoreComposerDraftFileBytes,
     supportsAttachmentUploads,
@@ -3129,7 +3137,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
       submissionBlocked ||
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+      !readCanOperateThreads(environmentId)
     ) {
       event?.preventDefault();
       return false;
@@ -3306,7 +3314,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const saveCitationDraftToPromptStable = useStableCallback(saveCitationDraftToPrompt);
   const compactThreadContext = () => {
     if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      !readCanOperateThreads(environmentId) ||
       compactDisabled ||
       noProviderAvailable ||
       activePendingApproval !== null ||

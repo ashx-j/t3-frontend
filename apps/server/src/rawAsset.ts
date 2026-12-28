@@ -7,7 +7,10 @@ declare const __T3CODE_SERVER_ASSETS__: Record<string, string> | undefined;
 const assets =
   typeof __T3CODE_SERVER_ASSETS__ === "undefined" ? undefined : __T3CODE_SERVER_ASSETS__;
 
-export function rawAsset(path: `${string}.raw.${"html" | "js" | "mjs" | "cjs"}`) {
+/** Whether this server is a development one, started from a checkout. */
+export const runsFromSource = assets === undefined;
+
+export function rawAsset(path: `${string}.raw.${"html" | "js" | "mjs" | "cjs" | "sh"}`) {
   if (!assets) return NodeFS.readFileSync(new URL(path, import.meta.url), "utf8");
   const text = assets[path];
   if (text === undefined) throw new Error(`Missing bundled server asset: ${path}`);

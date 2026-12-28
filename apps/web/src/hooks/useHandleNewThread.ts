@@ -1,3 +1,4 @@
+import { newThreadHomeRef } from "@t3tools/client-runtime/boat/thread-machines";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -9,6 +10,7 @@ import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
+import { getMessages, msg } from "gt-react";
 import {
   composerDraftHasUserContent,
   markPromotedDraftThreadByRef,
@@ -17,6 +19,7 @@ import {
   type DraftThreadState,
   useComposerDraftStore,
 } from "../composerDraftStore";
+import { forgetLocalWorkChoice } from "../boat/localWorkChoice";
 import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { newDraftId, newThreadId } from "../lib/utils";
@@ -105,8 +108,8 @@ export function createNewThreadHandler(router: AnyRouter) {
   };
 
   return (
-    projectRef: ScopedProjectRef,
-    options?: {
+    requestedRef: ScopedProjectRef,
+    requestedOptions?: {
       branch?: string | null;
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
@@ -124,6 +127,20 @@ export function createNewThreadHandler(router: AnyRouter) {
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
+    const projectRef = newThreadHomeRef(requestedRef, projects);
+    if (projectRef === null) {
+      return Promise.all([getMessages(), import("../components/ui/toast")]).then(([m, toast]) => {
+        toast.toastManager.add({
+          type: "warning",
+          title: m(msg("This project is only in Cloud. Pick another project for a new thread.")),
+        });
+        return null;
+      });
+    }
+    // A checkout and a branch of the VM do not exist on the user's machine.
+    const { branch: _branch, worktreePath: _worktreePath, ...elsewhere } = requestedOptions ?? {};
+    const options: typeof requestedOptions =
+      projectRef === requestedRef ? requestedOptions : elsewhere;
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
     const environmentServerConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
@@ -328,6 +345,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             workspaceExplicit: false,
           };
         }
+        if (!isDraftAlreadyOpen) forgetLocalWorkChoice(emptyStoredDraftThread.draftId);
         if (workspaceContext) {
           setDraftThreadContext(emptyStoredDraftThread.draftId, {
             ...workspaceContext,

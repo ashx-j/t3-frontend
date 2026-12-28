@@ -6,6 +6,8 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** The user can only cancel until this settles. */
+  readonly confirmsAfter?: Promise<unknown>;
 };
 
 type Confirmation = {
@@ -13,6 +15,7 @@ type Confirmation = {
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly details: ReactNode;
+  readonly confirmsAfter: Promise<unknown> | undefined;
 };
 
 type ConfirmDialogState =
@@ -34,8 +37,13 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, details } = next;
-    publish({ status: "confirming", message, variant, initialFocus, details });
+    const { message, variant, initialFocus, details, confirmsAfter } = next;
+    publish({ status: "confirming", message, variant, initialFocus, details, confirmsAfter });
+    const allowConfirm = () => {
+      if (pending[0] !== next || state.status !== "confirming") return;
+      publish({ ...state, confirmsAfter: undefined });
+    };
+    confirmsAfter?.then(allowConfirm, allowConfirm);
   }
 
   function reset() {
@@ -60,6 +68,7 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           details: options?.details,
+          confirmsAfter: options?.confirmsAfter,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -68,6 +77,7 @@ function createConfirmDialogQueue() {
     // A late click or animation callback must never answer the next question.
     respond(shown: ConfirmDialogState, confirmed: boolean) {
       if (state !== shown || state.status !== "confirming") return;
+      if (confirmed && state.confirmsAfter) return;
       pending.shift()?.resolve(confirmed);
       publish({ ...state, status: "closing" });
     },

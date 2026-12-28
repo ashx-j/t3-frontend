@@ -61,6 +61,10 @@ vi.mock("../connection/catalog", () => ({
   },
 }));
 
+vi.mock("../boat/threadSends", () => ({
+  threadSends: { connectionStateAtom: mocks.connectionStateAtom },
+}));
+
 vi.mock("../state/assets", () => ({
   assetEnvironment: { createUrl: mocks.createAssetUrl },
 }));

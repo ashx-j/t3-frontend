@@ -16,6 +16,7 @@ import {
   ConnectionBlockedError,
   type ConnectionAttemptError,
   ConnectionTransientError,
+  type SupervisorConnectionState,
 } from "./model.ts";
 
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
@@ -43,6 +44,17 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error.failureCause !== "clock_skew"
   );
 }
+
+/**
+ * Whether the host no longer knows this client's sign-in, as when its disk is older than the pairing.
+ * A sign-in that someone revoked there is no such case.
+ */
+export const hasLostSignIn = ({ phase, lastFailure }: SupervisorConnectionState) =>
+  phase === "blocked" &&
+  lastFailure !== null &&
+  isHostCredentialRefusal(lastFailure) &&
+  lastFailure.reason === "authentication" &&
+  lastFailure.failureCause !== "session_revoked";
 
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;

@@ -17,6 +17,7 @@ import {
   type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
 } from "@t3tools/client-runtime/state/threads";
+import { OnlyOnVm, useLacksEarlierTurns } from "../../boat/VmOnly";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -1660,7 +1661,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listHeader = (
     <>
       {parentThreadLink === null ? listHeaderLeadingContent : null}
-      {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
+      {historyControls ? (
+        <TimelineHistoryControl {...historyControls} threadKey={routeThreadKey} />
+      ) : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
     </>
   );
@@ -2033,16 +2036,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
 });
 
-function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
+function TimelineHistoryControl(props: MessagesTimelineHistoryControls & { threadKey: string }) {
   const gt = useGT();
   const messages = useMessages();
+  const environmentId = parseScopedThreadKey(props.threadKey)?.environmentId;
+  const lacksEarlierTurns = useLacksEarlierTurns(props.threadKey);
   if (!props.hasMoreHistory && props.error === null) {
     return null;
   }
   return (
     <div className="messages-timeline-row-frame">
       <div className="chat-content-lane flex flex-col gap-1.5 pb-2">
-        {props.hasMoreHistory ? (
+        {lacksEarlierTurns && environmentId !== undefined ? (
+          <OnlyOnVm environmentId={environmentId} className="justify-center" />
+        ) : props.hasMoreHistory ? (
           <TimelineHistoryDivider
             disabled={props.loading}
             aria-label={gt`Load earlier turns`}
@@ -2051,7 +2058,7 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
             {props.loading ? gt`Loading earlier turns…` : gt`Load earlier turns`}
           </TimelineHistoryDivider>
         ) : null}
-        {props.error !== null ? (
+        {props.error !== null && !lacksEarlierTurns ? (
           <p role="status" className="wrap-anywhere text-center text-muted-foreground text-xs">
             {threadErrorText(props.error, messages)}
           </p>
@@ -2389,6 +2396,7 @@ function useDeferredWorkLoading(
   const environmentId = ref?.environmentId;
   const threadId = ref?.threadId;
   const anchorsKey = row.deferredWorkItemIds?.join("\n") ?? "";
+  const lacksWork = useLacksEarlierTurns(anchorsKey ? ctx.routeThreadKey : null);
   const [failed, setFailed] = useState(false);
   const load = () => {
     if (!anchorsKey || environmentId === undefined || threadId === undefined) return;
@@ -2405,17 +2413,22 @@ function useDeferredWorkLoading(
   const loadOnExpand = useEffectEvent(load);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restored expanded folds load their deferred server history on mount.
   useEffect(() => {
-    if (row.expanded && anchorsKey && environmentId && threadId) loadOnExpand();
-  }, [row.expanded, anchorsKey, environmentId, threadId]);
-  const error = anchorsKey && failed ? gt`Couldn't load work. Click to retry.` : null;
-  const loading = ref !== null && row.expanded && anchorsKey !== "" && !failed;
+    if (row.expanded && anchorsKey && environmentId && threadId && !lacksWork) loadOnExpand();
+  }, [row.expanded, anchorsKey, environmentId, lacksWork, threadId]);
+  const error = anchorsKey && failed && !lacksWork ? gt`Couldn't load work. Click to retry.` : null;
+  const loading = ref !== null && row.expanded && anchorsKey !== "" && !failed && !lacksWork;
   const toggle = () => {
     setFailed(false);
     if (error && row.expanded) load();
     else onToggle();
   };
 
-  return { loading, error, toggle };
+  const onlyOnVm =
+    row.expanded && lacksWork && environmentId !== undefined ? (
+      <OnlyOnVm environmentId={environmentId} className="pt-2" />
+    ) : null;
+
+  return { loading, error, onlyOnVm, toggle };
 }
 
 function WorkHistorySkeleton() {
@@ -2437,7 +2450,7 @@ function WorkHistorySkeleton() {
 
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
-  const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
+  const { loading, error, onlyOnVm, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
 
@@ -2457,14 +2470,14 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           className="ms-auto"
         />
       </div>
-      {loading ? <WorkHistorySkeleton /> : null}
+      {loading ? <WorkHistorySkeleton /> : onlyOnVm}
     </div>
   );
 }
 
 function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "attempt-fold" }> }) {
   const ctx = use(TimelineRowCtx);
-  const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
+  const { loading, error, onlyOnVm, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleAttemptFold(row.attemptId),
   );
   const reasonId = useId();
@@ -2494,7 +2507,7 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
           </span>
         )}
       </button>
-      {loading ? <WorkHistorySkeleton /> : null}
+      {loading ? <WorkHistorySkeleton /> : onlyOnVm}
     </div>
   );
 }

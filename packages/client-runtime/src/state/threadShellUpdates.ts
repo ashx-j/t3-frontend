@@ -157,6 +157,9 @@ export const setGroup =
 export const archive: ThreadShellUpdate = (thread, now, accepted) =>
   !accepted && (thread.runningSubagentCount ?? 0) > 0 ? thread : { ...thread, archivedAt: now };
 
+/** Only a cloud thread has a row while it is archived. */
+export const unarchive: ThreadShellUpdate = (thread) => ({ ...thread, archivedAt: null });
+
 // Hides the row as an archive does: `deletedAt` would also close the open thread, before the
 // server can refuse. The server keeps a thread in use without an error when asked `onlyIfUnused`.
 export const remove =

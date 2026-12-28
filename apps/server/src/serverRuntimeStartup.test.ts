@@ -25,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
@@ -37,6 +38,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
+import { ThreadVmNewWork } from "./boat/ThreadVmNewWork.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
@@ -704,6 +706,16 @@ it.effect("queues commands until startup signals readiness", () =>
     assert.equal(yield* Ref.get(count), 0);
     yield* gate.signalCommandReady;
     assert.equal(yield* Fiber.join(queued), 1);
+
+    // A cloud VM that stops itself holds commands of a server that is ready.
+    const newWork = Latch.makeUnsafe(false);
+    const held = yield* gate
+      .enqueueCommand(Ref.updateAndGet(count, (value) => value + 1))
+      .pipe(Effect.provideService(ThreadVmNewWork, newWork), Effect.forkScoped);
+    yield* Effect.yieldNow;
+    assert.equal(yield* Ref.get(count), 1);
+    yield* newWork.open;
+    assert.equal(yield* Fiber.join(held), 2);
   }),
 );
 

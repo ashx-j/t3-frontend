@@ -54,6 +54,22 @@ describe("confirm dialog coordinator", () => {
     unregister();
   });
 
+  it("takes only a cancel until the reason to wait has ended", async () => {
+    const unregister = main.subscribe(() => {});
+    const look = Promise.withResolvers<void>();
+    const answer = requireConfirmation(
+      requestConfirmDialog("Delete the thread?", { confirmsAfter: look.promise }),
+    );
+    main.respond(main.read(), true);
+    expect(main.read()).toMatchObject({ status: "confirming" });
+
+    look.reject(new Error("No answer"));
+    await look.promise.catch(() => {});
+    main.respond(main.read(), true);
+    await expect(answer).resolves.toBe(true);
+    unregister();
+  });
+
   it("cancels every unanswered request in a closed window and leaves main alone", async () => {
     const view = {} as Window;
     const popout = confirmDialogsFor(view);

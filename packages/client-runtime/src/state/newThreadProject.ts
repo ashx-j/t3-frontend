@@ -4,6 +4,7 @@ import { isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 
+import { foldThreadMachineProjects, homeProject } from "../boat/threadMachines.ts";
 import type { EnvironmentProject } from "./models.ts";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -85,7 +86,9 @@ export function resolveNewThreadProject<TProject extends EnvironmentProject>(inp
   readonly settings: ProjectGroupingSettings;
   readonly hasReadyProvider: (project: TProject) => boolean | null;
 }): TProject {
-  const { hasReadyProvider, project, projects, settings } = input;
+  const { hasReadyProvider, settings } = input;
+  const project = homeProject(input.project, input.projects);
+  const { projects } = foldThreadMachineProjects(input.projects);
   if (hasReadyProvider(project) !== false) return project;
   const groupKey = deriveLogicalProjectKeyFromSettings(project, settings);
   return selectProjectWithProvider(

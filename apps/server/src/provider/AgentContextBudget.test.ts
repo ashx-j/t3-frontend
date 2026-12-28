@@ -21,6 +21,12 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as AgentFiles from "../boat/AgentFiles.ts";
+import * as BoatApi from "../boat/BoatApi.ts";
+import * as BoatTemplateVm from "../boat/BoatTemplateVm.ts";
+import * as BoatThreadSends from "../boat/BoatThreadSends.ts";
+import * as BoatThreadVms from "../boat/BoatThreadVms.ts";
+import * as BoatLocalWork from "../boat/LocalWork.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
@@ -312,6 +318,14 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(
+    BoatThreadSends.layer.pipe(
+      Layer.provide(Layer.merge(BoatThreadVms.layer, BoatLocalWork.layer)),
+      Layer.provide(AgentFiles.layer),
+      Layer.provideMerge(BoatTemplateVm.layer),
+      Layer.provide(BoatApi.layer),
+    ),
+  ),
   Layer.provide(layerPeersAndHandoff),
 );
 
@@ -379,6 +393,8 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
                   enabledWhen !== McpInvocationContext.linkedCallersOnly
                 );
               })
+              // The fork's own tools, so that its budget stays the same file as upstream's.
+              .filter(({ tool }) => !tool.name.startsWith("t3_cloud_"))
               .map(({ tool }) => ({
                 name: tool.name,
                 description: tool.description,

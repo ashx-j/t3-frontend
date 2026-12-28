@@ -26,8 +26,11 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
+  CLI_RELEASE_REPOSITORY,
   cliReleaseChannelOf,
   crossesReleaseTrack,
+  isForkVersion,
+  leavesFork,
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -243,6 +246,17 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
     }
+    // A stock client asks every server for its own version. Once refused, it stops offering it.
+    if (leavesFork(packageJson.version, targetVersion)) {
+      const reason = `This server runs t3@${packageJson.version} from ${CLI_RELEASE_REPOSITORY} and only updates to builds from there, not to t3@${targetVersion}.`;
+      yield* SubscriptionRef.update(refusedUpdates, (refusals) =>
+        [
+          ...refusals.filter((refusal) => refusal.targetVersion !== targetVersion),
+          { targetVersion, reason },
+        ].slice(-MAX_REFUSED_UPDATES),
+      );
+      return yield* failWith(reason);
+    }
     // The pinned runtime lock serializes preparation. A click can wait for staging, but only
     // one request may hand off to the launcher.
     const stageOnly = input.stageOnly === true;
@@ -335,6 +349,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
     channel !== "preview" &&
+    // Staging runs the release, and a tag of this fork is all that it takes to publish one.
+    !isForkVersion(packageJson.version) &&
     managedUpdateRefusal(policy.document, channel) === undefined
   ) {
     let staged: string | undefined;

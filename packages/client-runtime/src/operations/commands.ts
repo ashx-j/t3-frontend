@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
@@ -50,6 +50,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { hasLostSignIn } from "../connection/errors.ts";
+import {
+  isMachineResting,
+  type MachineProblem,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   currentSession,
@@ -244,7 +250,10 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
    * text until `onSent` and reports no failure before.
    */
   readonly waitForSession?: boolean;
-  /** Called when the message leaves. Until then only this client has its text. */
+  /**
+   * Called when the message leaves. Until then only this client has its text. Never called for a
+   * machine that can sleep, which can hold a message for minutes: there only the result tells.
+   */
   readonly onSent?: () => void;
 }
 
@@ -385,10 +394,76 @@ const UNSENT_MESSAGE_WAIT = "15 seconds";
 // A live socket can still carry a command the host never answers; the heartbeat
 // alone would leave the send pending forever.
 const MESSAGE_DISPATCH_TIMEOUT = "60 seconds";
+// A machine that is about to sleep holds a command until the stop ends, at most 10 minutes.
+const SLEEPING_MACHINE_DISPATCH_TIMEOUT = "12 minutes";
+
+type Supervisor = EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+
+/** Each wake can cost a start, so a machine that never answers must not get one after the other. */
+const MAX_WAKES = 2;
+
+const sleptAgain: MachineProblem = (resolve: M = mSource) =>
+  resolve(msg("It fell asleep again before it could answer."));
+
+const needsWake = ({ sleep }: SupervisorConnectionState) =>
+  (sleep?.power === "asleep" || sleep?.power === "stopping") &&
+  sleep.wakeProblem === null &&
+  sleep.wakeRequest === null;
+
+/**
+ * Asks for the machine when it sleeps, until a wake fails or none of `wakes` is left. Then the user
+ * has to try again.
+ */
+const keepAsking = (supervisor: Supervisor, wakes: { left: number }) =>
+  SubscriptionRef.changes(supervisor.state).pipe(
+    Stream.filter(needsWake),
+    Stream.runForEach(() =>
+      Effect.gen(function* () {
+        // An earlier change can already have asked.
+        if (!needsWake(yield* SubscriptionRef.get(supervisor.state))) return;
+        if (wakes.left > 0) {
+          wakes.left -= 1;
+          yield* supervisor.wake?.() ?? Effect.void;
+          return;
+        }
+        yield* (
+          supervisor.updateSleep?.(
+            (current) => current && { ...current, wakeProblem: sleptAgain },
+          ) ?? Effect.void
+        );
+      }),
+    ),
+    Effect.andThen(Effect.never),
+  );
+
+/** A wake takes longer than a reconnect, so it ends the wait only when it fails or cannot begin. */
+const unsentMessageLimit = (supervisor: Supervisor) =>
+  SubscriptionRef.changes(supervisor.state).pipe(
+    Stream.map(({ sleep }) => {
+      if (sleep?.power === "starting") return "waking";
+      if (!isMachineResting(sleep)) return "wait";
+      return sleep?.power === "failed" || sleep?.problem || sleep?.wakeProblem
+        ? "failed"
+        : "waking";
+    }),
+    Stream.changes,
+    Stream.switchMap((step) =>
+      step === "waking"
+        ? Stream.never
+        : Stream.fromEffect(step === "failed" ? Effect.void : Effect.sleep(UNSENT_MESSAGE_WAIT)),
+    ),
+    Stream.runHead,
+    Effect.as(Option.none<RpcSession>()),
+  );
+
+/** A machine that can sleep and lost this client's sign-in gets a new one, and says when that fails. */
+const awaitsNewSignIn = (state: SupervisorConnectionState) =>
+  hasLostSignIn(state) && state.sleep !== undefined && state.sleep.wakeProblem === null;
 
 const nextSession = (
   supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
   previous: Option.Option<RpcSession>,
+  wakes: { left: number },
 ) =>
   Effect.raceAllFirst([
     SubscriptionRef.changes(supervisor.session).pipe(
@@ -399,17 +474,29 @@ const nextSession = (
       Stream.runHead,
     ),
     SubscriptionRef.changes(supervisor.state).pipe(
-      Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
+      Stream.filter(
+        (state) =>
+          state.phase === "available" ||
+          (state.phase === "blocked" && !awaitsNewSignIn(state)) ||
+          state.sleep?.power === "gone",
+      ),
       Stream.runHead,
       Effect.as(Option.none()),
     ),
     (supervisor.closed ?? Effect.never).pipe(Effect.as(Option.none())),
+    keepAsking(supervisor, wakes),
   ]);
 
-const awaitSession = Effect.fn("EnvironmentCommands.awaitSession")(function* () {
+/** Waits for the machine before anything was sent to it, and wakes one that sleeps. */
+export const awaitSession = Effect.fn("EnvironmentCommands.awaitSession")(function* () {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  if (Option.isNone(yield* SubscriptionRef.get(supervisor.session)))
-    yield* nextSession(supervisor, Option.none()).pipe(Effect.timeoutOption(UNSENT_MESSAGE_WAIT));
+  if (Option.isNone(yield* SubscriptionRef.get(supervisor.session))) {
+    yield* supervisor.wake?.() ?? Effect.void;
+    yield* Effect.raceFirst(
+      nextSession(supervisor, Option.none(), { left: MAX_WAKES - 1 }),
+      unsentMessageLimit(supervisor),
+    );
+  }
   return yield* currentSession();
 });
 
@@ -419,13 +506,14 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   R,
 >(attempt: Effect.Effect<A, E, R>) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const wakes = { left: MAX_WAKES };
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
     if (!isLostTransportCause(exit.cause) || resends >= MAX_LOST_TRANSPORT_RESENDS)
       return yield* exit;
-    const replacement = yield* nextSession(supervisor, attemptSession);
+    const replacement = yield* nextSession(supervisor, attemptSession, wakes);
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
@@ -439,16 +527,19 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   resend: boolean,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const { sleep } = yield* SubscriptionRef.get(supervisor.state);
   const attempt = dispatch(command).pipe(
     Effect.timeoutOrElse({
-      duration: MESSAGE_DISPATCH_TIMEOUT,
+      duration: sleep === undefined ? MESSAGE_DISPATCH_TIMEOUT : SLEEPING_MACHINE_DISPATCH_TIMEOUT,
       orElse: () =>
         Effect.fail(
           new EnvironmentRpcUnavailableError({
             environmentId: supervisor.target.environmentId,
             outcomeUnknown: true,
             ...translatableMessage(
-              msg`${{ host: supervisor.target.label }} did not confirm the message within 60 seconds.`,
+              sleep === undefined
+                ? msg`${{ host: supervisor.target.label }} did not confirm the message within 60 seconds.`
+                : msg`${{ host: supervisor.target.label }} did not confirm the message within 12 minutes.`,
             ),
           }),
         ),
@@ -488,6 +579,17 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
     Effect.delay(LATE_REPLY_DELAY),
   );
   return yield* Effect.raceFirst(send, recorded);
+});
+
+/** An answer waits for a machine that sleeps, like a message. Elsewhere a lost connection fails it. */
+const dispatchAnswer = Effect.fn("EnvironmentCommands.dispatchAnswer")(function* (
+  command: OrchestrationV2Command,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const { sleep } = yield* SubscriptionRef.get(supervisor.state);
+  if (sleep === undefined) return yield* dispatch(command);
+  yield* awaitSession();
+  return yield* resendAfterSocketLoss(dispatch(command));
 });
 
 const getProjection = (
@@ -930,6 +1032,11 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+const canMachineSleep = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+  Effect.flatMap(({ state }) => SubscriptionRef.get(state)),
+  Effect.map(({ sleep }) => sleep !== undefined),
+);
+
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
@@ -946,7 +1053,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     attachments,
   );
   const resend = input.resendAfterSocketLoss ?? true;
-  input.onSent?.();
+  if (!(yield* canMachineSleep)) input.onSent?.();
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
@@ -1178,7 +1285,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
 
 export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToThreadApproval")(
   function* (input: RespondToThreadApprovalInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
@@ -1191,7 +1298,7 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
 
 export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondToThreadUserInput")(
   function* (input: RespondToThreadUserInputInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
@@ -1207,7 +1314,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
 
 export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThreadUserInput")(
   function* (input: DismissThreadUserInputInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer({
       type: "thread.user-input.dismiss",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,

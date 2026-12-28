@@ -121,6 +121,8 @@ export class PeerLinks extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
+    /** Every stored link, without asking any peer. */
+    readonly stored: Effect.Effect<ReadonlyArray<PeerLink>, PeerLinkError>;
     /** The stored link, without asking the peer whether it answers. */
     readonly get: (
       environmentId: EnvironmentId,
@@ -808,8 +810,10 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const stored: PeerLinks["Service"]["stored"] = Effect.flatMap(readRows, Effect.forEach(toLink));
+
   const names: PeerLinks["Service"]["names"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const links = yield* stored;
     const now = yield* DateTime.now;
     return links.flatMap((link) =>
       DateTime.isGreaterThan(link.expiresAt, now)
@@ -995,6 +999,7 @@ const make = Effect.gen(function* () {
     linkUnlessLinked,
     list,
     names,
+    stored,
     get,
     unlink,
     resolve,

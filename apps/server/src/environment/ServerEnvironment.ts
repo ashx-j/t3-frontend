@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ThreadVm from "../boat/ThreadVm.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAlwaysOn } from "../cloud/alwaysOn.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
@@ -220,6 +221,7 @@ export const make = Effect.gen(function* () {
 
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const windowsDrivePaths = yield* opensWindowsDrivePaths();
+  const isThreadVm = (yield* ThreadVm.ThreadVm) !== undefined;
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
     serverVersion: packageJson.version,
@@ -258,6 +260,7 @@ export const make = Effect.gen(function* () {
       agentMcpServerUpdates: true,
       projectMcpServerEdits: true,
       secretSourceCheck: true,
+      boat: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,
@@ -308,7 +311,8 @@ export const make = Effect.gen(function* () {
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
-      npmReleaseLookup: true,
+      // npm's `t3` is upstream's. This fork publishes nothing there.
+      npmReleaseLookup: false,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       voicePcm16: true,
@@ -342,6 +346,7 @@ export const make = Effect.gen(function* () {
       cloudMintKeyManifests: true,
       telemetryTiers: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
+      ...(isThreadVm ? { threadMachine: true } : {}),
     },
   };
 
@@ -409,7 +414,8 @@ export const make = Effect.gen(function* () {
           arch: platformArch(hostArchitecture),
           ...(machine === null ? {} : { machine }),
         },
-        ...(alwaysOn === undefined ? {} : { alwaysOn }),
+        // A VM sleeps once its work is done, however long it has been on.
+        ...(isThreadVm ? { alwaysOn: false } : alwaysOn === undefined ? {} : { alwaysOn }),
         capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
       };
     }),

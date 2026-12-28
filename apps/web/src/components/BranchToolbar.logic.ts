@@ -25,6 +25,17 @@ export interface EnvironmentOption {
   isPrimary: boolean;
   pinned?: boolean;
   machine: EnvironmentMachineKind;
+  /** The VM of a cloud thread, listed next to the user's machines. */
+  cloud?: true;
+  /** The draft goes here once it can. Until then it lives on another environment of the list. */
+  picked?: true;
+}
+
+export function pickedEnvironmentId(
+  environments: ReadonlyArray<EnvironmentOption> | undefined,
+  environmentId: EnvironmentId,
+): EnvironmentId {
+  return environments?.find((environment) => environment.picked)?.environmentId ?? environmentId;
 }
 
 /** "Add to another machine" stays muted until hovered: easy to find, quieter than the machines. */

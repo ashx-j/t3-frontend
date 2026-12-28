@@ -26,7 +26,6 @@ import {
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   ComposerContextRecord,
@@ -137,9 +136,9 @@ import {
   refreshExpiredAttachmentUploads,
   readAttachmentUpload,
   releaseDraftAttachments,
-  retryAttachmentUpload,
-  startAttachmentUpload,
+  startMessageUploads,
 } from "../../lib/attachmentUploadQueue";
+import type { useCloudDraft } from "../../boat/useCloudDraft";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   countPreparingComposerImages,
@@ -151,8 +150,10 @@ import {
   environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
+import { awaitSleepingMachine } from "../../state/machineSleep";
+import { readCanOperateThreads } from "../../state/threadPermission";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
+import { readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -190,7 +191,7 @@ import type { useWorktreeSetup } from "./useWorktreeSetup";
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
 function readEnvironmentPresentation(environmentId: EnvironmentId) {
-  return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
+  return appAtomRegistry.get(environmentPresentations.allPresentationsAtom).get(environmentId);
 }
 
 function liveAttachmentCapabilities(
@@ -293,6 +294,7 @@ interface ComposerSendInput {
   readonly needsLoadBalancing: boolean;
   readonly loadBalancing: DraftEnvironmentRouting["loadBalancing"];
   readonly refreshBeforeSend: DraftEnvironmentRouting["refreshBeforeSend"];
+  readonly cloudSend: ReturnType<typeof useCloudDraft>["send"];
   readonly readPendingEnvironmentChange: DraftEnvironmentRouting["readPendingEnvironmentChange"];
   readonly pendingApprovals: PendingThreadRequests["pendingApprovals"];
   readonly respondingRequestIds: PendingThreadRequests["respondingRequestIds"];
@@ -548,7 +550,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // An answer responds to the open request rather than starting a turn, so the new-message
     // guards below (loading, busy, provider) must not swallow it.
     if (answeringQuestion && !startsSideChat && !directAnnotation) {
-      if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && activeThread) {
+      if (readCanOperateThreads(environmentId) && activeThread) {
         onAdvanceActivePendingUserInput();
       }
       return;
@@ -567,7 +569,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     };
     if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      !readCanOperateThreads(environmentId) ||
       !activeThread ||
       // Saving a queued edit is fine; steering or restarting with it starts a turn.
       (input.workspaceMissing &&
@@ -666,15 +668,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
-    ) => {
-      for (const attachment of attachments) {
-        const upload =
-          readAttachmentUpload(attachment.id)?.status === "failed"
-            ? retryAttachmentUpload
-            : startAttachmentUpload;
-        upload({ environmentId, image: attachment, draftTarget: composerDraftTarget });
-      }
-    };
+    ) =>
+      startMessageUploads({
+        environmentId,
+        images: attachments,
+        draftTarget: composerDraftTarget,
+      });
     const warnStrandedThreadContext = (
       text: string,
       records: ReadonlyArray<ThreadContextRecord>,
@@ -1324,7 +1323,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      !readCanOperateThreads(environmentId) ||
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
       sendInFlightRef.current = false;
@@ -1527,12 +1526,17 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    const turnAttachmentsPromise = prepareTurnAttachments({
-      environmentId,
-      attachments: composerAttachmentsSnapshot,
-      usesAttachmentUploads: turnUsesAttachmentUploads,
-      draftTarget: composerDraftTarget,
+    const machineReady = awaitSleepingMachine(environmentId, () => {
+      if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
     });
+    const turnAttachmentsPromise = machineReady.then(() =>
+      prepareTurnAttachments({
+        environmentId,
+        attachments: composerAttachmentsSnapshot,
+        usesAttachmentUploads: turnUsesAttachmentUploads,
+        draftTarget: composerDraftTarget,
+      }),
+    );
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
@@ -1597,16 +1601,20 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     }
+    const cloudSend = isLocalDraftThread ? input.cloudSend : null;
     const sentDraftThreadRef = isLocalDraftThread
-      ? scopeThreadRef(environmentId, threadIdForSend)
+      ? scopeThreadRef(cloudSend?.environmentId ?? environmentId, threadIdForSend)
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
-    if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
+    if (sentDraftThreadRef && cloudSend !== null && draftId) {
+      useComposerDraftStore.getState().markDraftThreadPromoting(draftId, sentDraftThreadRef);
+    } else if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
     let markMessageSent!: () => void;
     const messageSent = new Promise<void>((resolve) => {
       markMessageSent = resolve;
     });
+    cloudSend?.prepare();
     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
     writeToEditor("");
 
@@ -1617,7 +1625,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ctxSelectedModelSelection.options,
     );
 
-    let failure: AtomCommandResult<unknown, unknown> | null = null;
+    let failure: AtomCommandResult<unknown, unknown> | null = await machineReady;
 
     if (failure === null && isServerThread) {
       const settingsResult = await persistThreadSettingsForNextTurn({
@@ -1717,23 +1725,21 @@ export function useComposerSend(input: ComposerSendInput) {
                 : {}),
             }
           : undefined;
-      const backgroundThreadRef =
-        submissionIntent === "background" && isLocalDraftThread
-          ? scopeThreadRef(environmentId, threadIdForSend)
-          : null;
+      const backgroundThreadRef = submissionIntent === "background" ? sentDraftThreadRef : null;
       // Read the live session, not the render snapshot: the draft is finalized away once the
       // thread exists.
-      const checkoutPullRequestUrl = isLocalDraftThread
-        ? checkoutPullRequestUrlToLink(
-            draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId),
-          )
-        : null;
+      const checkoutPullRequestUrl =
+        isLocalDraftThread && cloudSend === null
+          ? checkoutPullRequestUrlToLink(
+              draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId),
+            )
+          : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       const finishProjectCheck =
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
-      const launch = startThreadTurn({
+      const launch = (cloudSend?.start ?? startThreadTurn)({
         environmentId,
         input: {
           threadId: threadIdForSend,
@@ -1789,6 +1795,8 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        // A machine that can sleep reports only the result.
+        markMessageSent();
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -1813,6 +1821,8 @@ export function useComposerSend(input: ComposerSendInput) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
         }
         acknowledgeActiveThreadWoke();
+        // The user's machine has the message. No run on it will answer for the send.
+        if (cloudSend !== null && isCurrentRouteThread()) resetLocalDispatch();
         // A draft still on screen finalizes once its thread route takes over.
         if (sentDraftThreadRef) {
           if (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey) {
@@ -1858,7 +1868,7 @@ export function useComposerSend(input: ComposerSendInput) {
             ? newThreadId()
             : threadIdForSend,
         );
-        clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
+        if (sentDraftThreadRef) clearBackgroundDraftSubmissionByRef(sentDraftThreadRef);
       }
       // Only an acknowledged send replaces its optimistic row, so a failed one leaves here.
       setOptimisticUserMessages((existing) => {
@@ -1990,10 +2000,12 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
+        if (cloudSend?.isKnown(error) !== true) {
+          setThreadError(
+            threadIdForSend,
+            thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+          );
+        }
         if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)

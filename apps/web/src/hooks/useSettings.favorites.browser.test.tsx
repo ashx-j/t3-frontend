@@ -281,8 +281,8 @@ describe("legacy model preferences migration", () => {
       appAtomRegistry.set(state.catalog, {
         isReady: true,
         entries: new Map([
-          [environmentId, {}],
-          [otherId, {}],
+          [environmentId, { target: {} }],
+          [otherId, { target: {} }],
         ]),
       });
       using _migration = { [Symbol.dispose]: startModelPreferencesMigration() };

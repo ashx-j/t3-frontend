@@ -58,6 +58,15 @@ vi.mock("../state/session", () => ({
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
+vi.mock("../state/threadWake", () => ({
+  readCanChangeThread: ({ environmentId }: { environmentId: string }) =>
+    state.granted.has(environmentId),
+  readSupportsThreadActions: () => true,
+  wakeForCommand: () => null,
+  isForGoneThread: () => false,
+  isThreadGone: () => false,
+}));
+vi.mock("../boat/cloudThreadMenu", () => ({ readCloudThreadMenu: () => null }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,

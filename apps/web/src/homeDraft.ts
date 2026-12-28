@@ -1,3 +1,4 @@
+import { homeProject } from "@t3tools/client-runtime/boat/thread-machines";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -33,7 +34,10 @@ export function pickHomeProject(input: {
   } | null;
 }): EnvironmentProject | null {
   const recentProjects = sortScopedProjectsForSidebar(
-    input.projects.filter((project) => project.archivedAt == null),
+    input.projects.filter(
+      (project) =>
+        project.archivedAt == null && !homeProject(project, input.projects).threadMachine,
+    ),
     input.threads,
     "updated_at",
   );
@@ -54,14 +58,14 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   if (target?.kind !== "draft") return false;
   const primaryId = readPrimaryEnvironmentId();
-  const homeProject = pickHomeProject({
+  const pickedProject = pickHomeProject({
     projects: readProjects(),
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
   });
-  if (homeProject === null) return false;
-  const project = readNewThreadProject(homeProject);
+  if (pickedProject === null) return false;
+  const project = readNewThreadProject(pickedProject);
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();
   const draft = getDraftSessionByLogicalProjectKey(
     deriveLogicalProjectKeyFromSettings(

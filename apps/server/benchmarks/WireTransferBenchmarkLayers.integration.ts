@@ -48,6 +48,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
+import * as BoatTemplateVm from "../src/boat/BoatTemplateVm.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfigModule from "../src/config.ts";
@@ -216,6 +217,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     }),
     ManagedPolicy.layerTest(),
     FeatureFlags.layer,
+    Layer.mock(BoatTemplateVm.BoatTemplateVm)({}),
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
   const stageHarness = Layer.mergeAll(

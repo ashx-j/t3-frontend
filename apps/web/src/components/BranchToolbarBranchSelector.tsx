@@ -1,3 +1,4 @@
+import { startsFromCheckout } from "../boat/localWork";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -721,7 +722,8 @@ export function BranchToolbarBranchSelector({
 
   const worktreeBaseBranchCandidate = isInitialBranchesLoadPending
     ? null
-    : resolveDefaultWorktreeBaseBranch(refs);
+    : ((startsFromCheckout(draftThread) ? currentGitBranch : null) ??
+      resolveDefaultWorktreeBaseBranch(refs));
 
   const projectCloneDone = useProjectClone(activeProjectRef)?.phase === "done";
   const refreshStaleRefs = useEffectEvent(() => {
@@ -806,7 +808,7 @@ export function BranchToolbarBranchSelector({
       effectiveEnvMode,
       resolvedActiveBranch,
       resolvedActiveBranchIsRemote,
-      startFromOrigin,
+      startFromOrigin: startFromOrigin && !draftThread?.cloud,
     },
     messages,
   );
@@ -964,7 +966,8 @@ export function BranchToolbarBranchSelector({
             : "branch"
       }
       originControl={
-        isSelectingWorktreeBase
+        // A cloud thread takes along what GitHub lacks, or starts from GitHub.
+        isSelectingWorktreeBase && !draftThread?.cloud
           ? { checked: startFromOrigin, onCheckedChange: onStartFromOriginChange }
           : undefined
       }

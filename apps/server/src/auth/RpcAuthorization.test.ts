@@ -12,6 +12,7 @@ import {
   AuthTerminalOperateScope,
   mcpClientScopes,
 } from "@t3tools/contracts/auth";
+import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
 import {
   EnvironmentId,
   ProjectId,
@@ -83,6 +84,12 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.previewStopLocalServer,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
+    }
+  });
+
+  it("keeps the names of a checkout's files behind the grant to see files", () => {
+    for (const method of [WS_METHODS.projectsListIgnoredFiles, BOAT_WS_METHODS.readLocalWork]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
   });
 
@@ -533,6 +540,11 @@ describe("settings mutation authorization", () => {
         ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
         expect(
           yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: { boat: { apiKey: "boat_other" } },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
             patch: {},
             providerInstanceMutation,
           }).pipe(Effect.flip),
@@ -626,6 +638,7 @@ describe("settings mutation authorization", () => {
         { defaultProjectScripts: scripts },
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
+        { boat: { setupCommands: "apt-get install -y ripgrep" } },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);

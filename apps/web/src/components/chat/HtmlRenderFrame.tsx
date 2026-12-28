@@ -19,6 +19,7 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 
+import { useIsOnlyOnVm, VmOnly } from "../../boat/VmOnly";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -93,6 +94,7 @@ export function HtmlRenderFrame(props: {
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
+  const isOnlyOnVm = useIsOnlyOnVm(props.environmentId);
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
   const { onFullscreenChange } = props;
@@ -177,13 +179,18 @@ export function HtmlRenderFrame(props: {
             />
           ) : null}
         </>
-      ) : failed ? (
+      ) : failed && !isOnlyOnVm ? (
         <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
           <T>
             Unable to load <Var>{title}</Var>
           </T>
         </p>
-      ) : null}
+      ) : (
+        <VmOnly
+          environmentId={props.environmentId}
+          className="size-full items-center justify-center"
+        />
+      )}
     </div>
   );
 }

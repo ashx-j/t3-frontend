@@ -125,7 +125,7 @@ vi.mock(import("../state/presentation"), async (original) => {
     ...actual,
     environmentPresentations: {
       ...actual.environmentPresentations,
-      presentationsAtom: Atom.make(
+      allPresentationsAtom: Atom.make(
         () => new Map([[threadRef.environmentId, environment]]),
       ) as never,
     },

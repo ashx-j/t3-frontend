@@ -6,6 +6,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { T, Var, useGT, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { OnlyOnVm, useIsOnlyOnVm } from "../../boat/VmOnly";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -61,6 +62,7 @@ export function CommandOutputPanel(props: {
   const followRef = useRef(true);
   const text = data?.output.text ?? "";
   const { resolvedTheme } = useTheme();
+  const isOnlyOnVm = useIsOnlyOnVm(props.environmentId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pins the output scroller's scrollTop to the bottom after each commit while the user follows
   useLayoutEffect(() => {
@@ -69,6 +71,9 @@ export function CommandOutputPanel(props: {
   });
 
   if (text.length === 0 && data?.savedOutputPath === undefined) {
+    if (isOnlyOnVm && (error || data === null)) {
+      return <OnlyOnVm environmentId={props.environmentId} />;
+    }
     if (error) {
       return (
         <div className="text-destructive">

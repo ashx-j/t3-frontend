@@ -12,6 +12,7 @@ import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { catalogsOf, checkBoatTexts } from "./lib/boat-texts.ts";
 
 const APPS = ["apps/web", "apps/mobile", "apps/desktop"] as const;
 
@@ -23,7 +24,7 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
   let failed = false;
   let drifted = false;
 
-  const check = Effect.fnUntraced(function* (app: string) {
+  const check = Effect.fnUntraced(function* ({ app, config }: { app: string; config: string }) {
     const cwd = path.join(root, app);
     if (!(yield* fs.exists(path.join(cwd, "node_modules/gt/bin/main.js")))) {
       failed = true;
@@ -36,9 +37,11 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
     const gt = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make("node", ["node_modules/gt/bin/main.js", "generate", "--check"], {
-            cwd,
-          }),
+          ChildProcess.make(
+            "node",
+            ["node_modules/gt/bin/main.js", "generate", "--check", "--config", config],
+            { cwd },
+          ),
         );
         const [output, exitCode] = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
@@ -56,7 +59,8 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
       yield* Console.error(`${app}: catalog check failed\n${gt.success.output}`);
     }
   });
-  yield* Effect.forEach(new Set(apps), check, { concurrency: "unbounded", discard: true });
+  yield* Effect.forEach(catalogsOf(apps), check, { concurrency: "unbounded", discard: true });
+  if (!(yield* checkBoatTexts(root))) failed = true;
 
   if (failed) {
     if (drifted) {

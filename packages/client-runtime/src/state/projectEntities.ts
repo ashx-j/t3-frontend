@@ -5,6 +5,7 @@ import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrat
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isThreadMachine } from "../boat/threadMachines.ts";
 import type { EnvironmentProject } from "./models.ts";
 import { scopeProject } from "./models.ts";
 import { isScratchProject } from "./projects.ts";
@@ -81,6 +82,9 @@ export function createEnvironmentProjectAtoms(input: {
           : {
               ...scopeProject(ref.environmentId, source),
               ...(scratch ? { isScratch: true as const } : {}),
+              ...(isThreadMachine(get(input.catalogValueAtom).entries.get(ref.environmentId))
+                ? { threadMachine: true as const }
+                : {}),
             };
       return previousValue;
     }).pipe(Atom.withLabel(`environment-project:${key}`));

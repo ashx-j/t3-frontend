@@ -13,6 +13,7 @@ import {
   presentConnectionState,
   type EnvironmentPresentation,
 } from "@t3tools/client-runtime/connection";
+import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
 import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
@@ -189,6 +190,7 @@ const environmentConnectionsAtom = Atom.make((get) => {
     Pick<EnvironmentPresentation, "connection" | "serverConfig">
   >();
   for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+    if (isThreadMachine(entry)) continue;
     const state = AsyncResult.getOrElse(
       get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,

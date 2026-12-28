@@ -6,7 +6,7 @@ import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
-import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
+import type { ConnectionTarget, MachineSleep, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
 
 export type EnvironmentConnectionPhase =
@@ -30,6 +30,8 @@ export interface EnvironmentConnectionPresentation {
    */
   readonly awaitingApproval?: true;
   readonly signInMissing?: true;
+  /** See `SupervisorConnectionState.sleep`. */
+  readonly sleep?: MachineSleep;
 }
 
 /**

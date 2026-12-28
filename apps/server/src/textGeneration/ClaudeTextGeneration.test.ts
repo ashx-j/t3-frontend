@@ -20,6 +20,8 @@ import {
 } from "../provider/ClaudeModelCatalog.testFixtures.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
+import { ThreadVm } from "../boat/ThreadVm.ts";
+import type { ThreadVmRequest } from "../boat/ThreadVmRequest.ts";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "./TranscriptionPostProcessing.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
@@ -166,6 +168,40 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         env: { ENDPOINT: "user", SHARED: "launch" },
         permissions: { deny: ["Read(./private/**)", "Read(./keys/**)"] },
         disableAllHooks: true,
+      });
+    }),
+  );
+
+  it.effect("gives a review guide on a thread VM the deny rules from home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-vm-" });
+      yield* fs.makeDirectory(path.join(home, ".t3", "boat"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(home, ".t3", "boat", "claude-rules.json"),
+        JSON.stringify({ deny: ["Read(//**/.env)"], ask: ["Bash(git log *)"] }),
+      );
+      const settingsLog = path.join(home, "settings.json");
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { stops: [] } }),
+          expectedTools: "Read,Grep,Glob,Bash",
+          settingsLog,
+          claudeConfig: { homePath: path.join(home, ".claude") },
+        },
+        (textGeneration) =>
+          textGeneration.generateReviewGuide({
+            ...reviewGuideInput,
+            cwd: process.cwd(),
+            projectCwd: process.cwd(),
+          }),
+      ).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(ThreadVm, {} as ThreadVmRequest),
+      );
+      expect(JSON.parse(yield* fs.readFileString(settingsLog))).toMatchObject({
+        permissions: { deny: ["Read(//**/.env)"] },
       });
     }),
   );

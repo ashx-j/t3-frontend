@@ -14,6 +14,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   CircleAlertIcon,
@@ -28,7 +29,7 @@ import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { environmentThreadShells, sentThreads } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -66,6 +67,21 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
 }
+
+/** The threads whose changes count. A thread that still waits for its VM is one as well. */
+const announcedThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> | null => {
+    // First, because this client connects to the VM before the VM gets the message.
+    const waiting = get(sentThreads.standsInAtom(environmentId))?.send;
+    if (waiting !== undefined && waiting.state.phase !== "sent") {
+      return get(sentThreads.snapshotAtom(environmentId))?.threads ?? null;
+    }
+    const shell = get(environmentShell.stateValueAtom(environmentId));
+    return shell.status === "live" && Option.isSome(shell.snapshot)
+      ? shell.snapshot.value.threads
+      : null;
+  }),
+);
 
 type ToastId = ReturnType<typeof toastManager.add>;
 
@@ -523,12 +539,8 @@ export function startThreadNotifications(
     };
     let threads: ReadonlyArray<OrchestrationV2ThreadShell> | null = null;
     const unsubscribeShell = registry.subscribe(
-      environmentShell.stateValueAtom(environmentId),
-      (shell) => {
-        const nextThreads =
-          shell.status === "live" && Option.isSome(shell.snapshot)
-            ? shell.snapshot.value.threads
-            : null;
+      announcedThreadsAtom(environmentId),
+      (nextThreads) => {
         if (nextThreads !== null) {
           // Cursor and project events keep the thread snapshot. Requests and delegated
           // visibility are subscribed separately, so changes there still get observed.

@@ -1,4 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { ownMachineLinks } from "@t3tools/client-runtime/boat/thread-machines";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import {
@@ -128,7 +129,7 @@ export async function readLinkedThreadOpen(
     environmentId,
     viaEnvironmentId,
     own: own === null ? undefined : { connected: false },
-    linked: names.value.links.some((link) => link.environmentId === environmentId),
+    linked: ownMachineLinks(names.value.links).some((link) => link.environmentId === environmentId),
   });
 }
 

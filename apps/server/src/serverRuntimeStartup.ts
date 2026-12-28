@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import { ThreadVmNewWork } from "./boat/ThreadVmNewWork.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -124,6 +125,7 @@ export const makeCommandGate = Effect.gen(function* () {
   const enqueueCommand = Effect.fn("serverRuntimeStartup.enqueueCommand")(function* <A, E>(
     effect: Effect.Effect<A, E>,
   ): Effect.fn.Return<A, E | ServerRuntimeStartupError> {
+    yield* (yield* ThreadVmNewWork).await;
     const readinessState = yield* Ref.get(commandReadinessState);
     if (readinessState === "ready") {
       return yield* effect;

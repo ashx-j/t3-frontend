@@ -67,6 +67,14 @@ vi.mock(import("../state/threads"), async (original) => {
         return noDelegatedAtom as never;
       },
     },
+    sentThreads: {
+      ...actual.sentThreads,
+      standsInAtom: ((id: string) =>
+        Atom.map(waitingShellAtom(id), (waiting) =>
+          waiting === null ? null : { send: { state: { phase: "delivering" } } },
+        )) as never,
+      snapshotAtom: ((id: string) => waitingShellAtom(id)) as never,
+    },
   };
 });
 vi.mock(import("../state/projects"), async (original) => {
@@ -108,6 +116,7 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+const waitingShellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
@@ -446,6 +455,27 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it.each([
+  ["before this client connects to it", { status: "synchronizing", snapshot: Option.none() }],
+  [
+    "although this client is connected to it",
+    { status: "live", snapshot: Option.some({ snapshotSequence: 1, projects: [], threads: [] }) },
+  ],
+] as const)("notifies when a first message does not reach its machine %s", async (_when, own) => {
+  await using app = setup();
+  state.shells.set("one", own);
+  const waiting = (latestTurn: Partial<(typeof thread)["latestTurn"]>) =>
+    registry.set(
+      waitingShellAtom("one"),
+      Option.getOrThrow(shell({ latestTurn: { ...thread.latestTurn, ...latestTurn } }).snapshot),
+    );
+  waiting({});
+  app.start();
+  waiting({ state: "error" });
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Thread failed");
+});
 
 it("closes a completion notification once the thread is read on another client", async () => {
   await using app = setup();

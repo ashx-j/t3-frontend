@@ -143,6 +143,9 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as BoatApi from "./boat/BoatApi.ts";
+import * as BoatTemplateVm from "./boat/BoatTemplateVm.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
@@ -486,7 +489,11 @@ const makeLayerConfigSources = () => {
     ),
   ).pipe(Layer.provideMerge(base));
   return Layer.mergeAll(
-    SecretResolver.layer,
+    BoatTemplateVm.layer.pipe(
+      Layer.provide(BoatApi.layer),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provideMerge(SecretResolver.layer),
+    ),
     EnvironmentAuth.layer,
     overrideService(ExternalLauncher.ExternalLauncher, {
       resolveAvailableEditors: () => Effect.succeed([]),

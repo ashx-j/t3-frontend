@@ -8,6 +8,7 @@ import {
 import type { SidebarProjectGroupingMode, ClientSettings } from "@t3tools/contracts/settings";
 import { isUncPath } from "@t3tools/shared/path";
 
+import { foldThreadMachineProjects } from "../boat/threadMachines.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
 import { scratchProjectDefaultLabel } from "./scratchProjectTitle.ts";
@@ -540,8 +541,9 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
   },
   resolve: M = mSource,
 ): ReadonlyArray<ProjectGroup<TProject>> {
+  const { projects: ownProjects, folded } = foldThreadMachineProjects(input.projects);
   const resolvedPhysicalProjects = resolvePhysicalProjects(
-    input.projects,
+    ownProjects,
     input.settings,
     input.groupScratchProjects ?? false,
   );
@@ -557,11 +559,14 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
 
   const projectRefsByLogicalKey = new Map<string, ScopedProjectRef[]>();
   const seenProjectRefs = new Set<string>();
-  for (const project of input.projects) {
-    const physicalProjectKey = derivePhysicalProjectKey(project);
+  for (const { project, home } of [
+    ...ownProjects.map((project) => ({ project, home: project })),
+    ...folded,
+  ]) {
+    const physicalProjectKey = derivePhysicalProjectKey(home);
     const logicalKey =
       resolvedPhysicalProjects.get(physicalProjectKey)?.logicalKey ??
-      deriveLogicalProjectKeyFromSettings(project, input.settings, {
+      deriveLogicalProjectKeyFromSettings(home, input.settings, {
         groupScratchProjects: input.groupScratchProjects ?? false,
       });
     const projectRefKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));

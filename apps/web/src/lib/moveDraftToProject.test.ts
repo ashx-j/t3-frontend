@@ -3,6 +3,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { TOOL_CHECK_PROMPT } from "@t3tools/client-runtime/boat/tool-check";
 import { pastedSecretReference } from "@t3tools/client-runtime/secret-request";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -20,6 +21,7 @@ import {
   addPreparingComposerImages,
   cancelPreparingComposerImages,
 } from "../components/chat/preparingComposerImages";
+import { putToolCheckInCloud } from "../boat/pickCloud";
 import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -87,6 +89,35 @@ describe("moveDraftToProject", () => {
     expect(store.getDraftSessionByProjectRef(addedRef)?.draftId).toBe(draftId);
     expect(store.getDraftSessionByProjectRef(currentRef)).toBeNull();
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Plan the next project");
+  });
+
+  it("keeps the check of the cloud tools in Cloud, and nothing else", () => {
+    const store = useComposerDraftStore.getState();
+    const onGitHub: EnvironmentProject = {
+      ...added,
+      repositoryIdentity: {
+        canonicalKey: "github.com/acme/app",
+        locator: {
+          source: "git-remote",
+          remoteName: "origin",
+          remoteUrl: "https://github.com/acme/app.git",
+        },
+      },
+    };
+    const cloudAfterMove = (prompt: string, project: EnvironmentProject) => {
+      store.setProjectDraftThreadId(currentRef, draftId);
+      store.setPrompt(draftId, prompt);
+      putToolCheckInCloud(draftId, currentRef);
+      moveDraftToProject(draftId, project);
+      return store.getDraftSession(draftId)?.cloud;
+    };
+
+    expect(cloudAfterMove(TOOL_CHECK_PROMPT, onGitHub)).toMatchObject({
+      host: addedRef,
+      localWork: "none",
+    });
+    expect(cloudAfterMove("Fix the login", onGitHub)).toBeUndefined();
+    expect(cloudAfterMove(TOOL_CHECK_PROMPT, added)).toBeUndefined();
   });
 
   it("moves a draft holding only pasted keys that are not saved yet", () => {

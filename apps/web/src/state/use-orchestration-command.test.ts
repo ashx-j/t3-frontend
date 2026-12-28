@@ -20,6 +20,7 @@ vi.mock("gt-react", async (importOriginal) => {
 });
 vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
 vi.mock("./session", () => ({ readEnvironmentScope: state.readScope }));
+vi.mock("./threadWake", () => ({ isForGoneThread: () => false, wakeForCommand: () => null }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: () => state.run }));
 
 import { useOrchestrationCommand } from "./use-orchestration-command";

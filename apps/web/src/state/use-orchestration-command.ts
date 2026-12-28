@@ -8,11 +8,13 @@ import {
   EnvironmentAuthorizationError,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "./session";
+import { isForGoneThread, isThreadGone, wakeForCommand } from "./threadWake";
 import { useAtomCommand } from "./use-atom-command";
 
 const ORCHESTRATION_OPERATE_DENIED_MESSAGE = msg(
@@ -28,20 +30,28 @@ function hasLiveOperateGrant(environmentId: EnvironmentId): boolean {
  * The check for settle, snooze and their undo, which queue while the environment is offline:
  * allowed until the host has answered without the scope. The server checks again when it syncs.
  */
-export function threadTriagePermitted(environmentId: EnvironmentId): boolean {
+export function triageGranted(environmentId: EnvironmentId): boolean {
   return !readEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
 }
+
+/** Whether to offer them for this thread. */
+export const threadTriagePermitted = (thread: ScopedThreadRef) =>
+  !isThreadGone(thread) && triageGranted(thread.environmentId);
 
 /** `permitted` runs on every call, like the default operate check it replaces. */
 export function useOrchestrationCommand<W extends { readonly environmentId: EnvironmentId }, A, E>(
   command: AtomCommand<W, A, E>,
   options?: string | AtomCommandOptions,
   permitted: (environmentId: EnvironmentId) => boolean = hasLiveOperateGrant,
-): (value: W) => Promise<AtomCommandResult<A, E | EnvironmentAuthorizationError>> {
+) {
   const m = useMessages();
   const run = useAtomCommand(command, options);
-  return async (value: W): Promise<AtomCommandResult<A, E | EnvironmentAuthorizationError>> => {
-    if (!permitted(value.environmentId)) {
+  return async (value: W): Promise<AtomCommandResult<A, E | Error>> => {
+    const isGone = isForGoneThread(value);
+    const waking = isGone ? null : wakeForCommand(value, command);
+    const asleep = waking && (await waking);
+    if (asleep !== null) return AsyncResult.failure(asleep.cause);
+    if (isGone || !permitted(value.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({

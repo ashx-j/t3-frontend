@@ -20,6 +20,11 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
   default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
 
+vi.mock(import("../../state/machineSleep"), async (importOriginal) => {
+  const isAway = (environmentId: EnvironmentId) => environmentId === "asleep";
+  return { ...(await importOriginal()), useIsMachineAway: isAway, readIsMachineAway: isAway };
+});
+
 import { act, fakeTimers, render } from "../../../test/render";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -90,9 +95,16 @@ interface ProbeProps {
   projection: OrchestrationV2ThreadProjection;
   loading?: boolean;
   draftTarget?: DraftId;
+  supportsQuestionAttachments?: boolean;
 }
 
-function useProbeRequests({ environmentId, projection, loading = false, draftTarget }: ProbeProps) {
+function useProbeRequests({
+  environmentId,
+  projection,
+  loading = false,
+  draftTarget,
+  supportsQuestionAttachments = false,
+}: ProbeProps) {
   const promptRef = useRef("");
   const composerRef = useRef(null);
   const requests = usePendingThreadRequests({
@@ -100,7 +112,7 @@ function useProbeRequests({ environmentId, projection, loading = false, draftTar
     activeThreadId: projection.thread.id,
     serverProjection: loading ? null : projection,
     pendingRequests: loading ? null : derivePendingThreadRequests(projection),
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments,
     composerDraftTarget: draftTarget ?? { environmentId, threadId: projection.thread.id },
     setComposerDraftPrompt: (target, prompt) =>
       useComposerDraftStore.getState().setPrompt(target, prompt),
@@ -112,7 +124,7 @@ function useProbeRequests({ environmentId, projection, loading = false, draftTar
     environmentId,
     activeThreadId: projection.thread.id,
     activePendingUserInput: requests.activePendingUserInput,
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments,
   });
   return { ...requests, ...draft };
 }
@@ -341,6 +353,50 @@ it("isolates drafts by environment, thread and request and discards only resolve
     );
   }
 });
+
+it.each([
+  { machine: "asleep", canAdvance: true },
+  { machine: "awake", canAdvance: false },
+])(
+  "an answer that is only an image without an upload counts on a machine that is $machine: $canAdvance",
+  async ({ machine, canAdvance }) => {
+    const environmentId = EnvironmentId.make(machine);
+    const projection = questionProjection(threadRef.threadId, ["image-only"]);
+    await using _screen = await render(
+      <PendingRequestsProbe
+        environmentId={environmentId}
+        projection={projection}
+        supportsQuestionAttachments
+      />,
+    );
+    await act(() =>
+      useComposerDraftStore
+        .getState()
+        .addImages(
+          questionAttachmentDraftId(
+            environmentId,
+            projection.thread.id,
+            "image-only",
+            "question-0",
+          ),
+          [
+            {
+              type: "image",
+              id: "shade",
+              name: "shade.png",
+              mimeType: "image/png",
+              sizeBytes: 5,
+              previewUrl: "blob:shade",
+              file: new File(["shade"], "shade.png", { type: "image/png" }),
+            },
+          ],
+        ),
+    );
+    expect(requests.activePendingProgress?.canAdvance).toBe(canAdvance);
+    await act(() => requests.onAdvanceActivePendingUserInput());
+    expect(requests.activePendingQuestionIndex).toBe(canAdvance ? 1 : 0);
+  },
+);
 
 it.each([
   { name: "sets the custom answer's image aside with its text", text: "Maybe this shade", held: 0 },

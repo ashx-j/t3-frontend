@@ -102,6 +102,8 @@ interface RegistrationOptions {
   readonly sshTunnelClaim?: string;
   readonly adopt?: number;
   readonly directPairing?: { readonly generation: number; readonly routeId: string };
+  /** Keeps the running connection, and what waits for it, if only the credential changes. */
+  readonly retainEquivalentRuntime?: boolean;
 }
 
 export class EnvironmentRegistry extends Context.Service<
@@ -744,7 +746,7 @@ export const make = Effect.gen(function* () {
           new Set(current).add(environmentId),
         );
         yield* forgetLastConnectedRoute(environmentId);
-        yield* installEntryLocked(entry);
+        yield* installEntryLocked(entry, options);
         return true;
       }),
     );

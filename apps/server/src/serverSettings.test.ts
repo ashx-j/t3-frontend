@@ -1060,6 +1060,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             xai: "literal-fixture",
             elevenlabs: usageReference,
           },
+          boat: { apiKey: usageReference },
           textGenerators: {
             [router]: {
               kind: "openaiCompatible",
@@ -1125,6 +1126,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           openrouter: "",
           elevenlabs: SECRET_REDACTED,
         });
+        assert.equal(legacy.boat.apiKey, SECRET_REDACTED);
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.usageLimitSources[hub]?.managementKey, SECRET_REDACTED);
         assert.deepEqual(
@@ -1149,6 +1151,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(configOf(legacy, openCode)?.serverPassword, SECRET_REDACTED);
         const echoed = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: legacy.cloudSpeechCredentials,
+          boat: legacy.boat,
           sourceControlHosts: legacy.sourceControlHosts,
           usageLimitSources: legacy.usageLimitSources,
           textGenerators: legacy.textGenerators,
@@ -1170,6 +1173,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           openrouter: "",
           elevenlabs: usageReference,
         });
+        assert.deepEqual(echoed.boat.apiKey, usageReference);
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
         assert.deepEqual(echoed.simlockDeviceHosts[0]?.agentToken, simlockReference);
         assert.deepEqual(configOf(echoed, antigravity)?.apiKey, antigravityReference);
@@ -1194,6 +1198,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "typed-token",
         );
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("keeps the Boat key out of settings.json and away from clients", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const key = "boat_fixture_key";
+      const saved = yield* service.updateSettings({ boat: { apiKey: key } });
+      assert.equal(saved.boat.apiKey, key);
+      assert.notInclude(yield* fs.readFileString(config.settingsPath), key);
+
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      });
+      assert.equal(forClient.boat.apiKey, SECRET_REDACTED);
+      assert.notInclude(JSON.stringify(encodeServerSettings(forClient)), key);
+
+      yield* service.updateSettings({ boat: forClient.boat });
+      assert.equal((yield* service.getSettings).boat.apiKey, key);
+      yield* service.updateSettings({ boat: { apiKey: "" } });
+      assert.equal((yield* service.getSettings).boat.apiKey, "");
+      assert.isEmpty(
+        (yield* fs.readDirectory(config.secretsDir)).filter((name) => name.startsWith("boat")),
+      );
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
   it.effect("a kept secret is dropped when the address it is sent to changes", () =>
@@ -1423,6 +1453,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.xai",
         "cloudSpeechCredentials.openrouter",
         "cloudSpeechCredentials.elevenlabs",
+        "boat.apiKey",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
         "usageLimitSources.*.managementKey",

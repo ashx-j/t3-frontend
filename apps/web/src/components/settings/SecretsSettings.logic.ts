@@ -29,6 +29,7 @@ type SecretUseSettings = Pick<
   | "easDeviceHosts"
   | "simlockDeviceHosts"
   | "cloudSpeechCredentials"
+  | "boat"
 >;
 
 interface SecretProviderUse {
@@ -127,5 +128,8 @@ export function secretProviderUses(
           ]
         : [];
     }),
+    ...(isSecretReference(settings.boat.apiKey) && settings.boat.apiKey.provider === providerId
+      ? [{ id: "boat", label: resolve(msg("Boat account")) }]
+      : []),
   ];
 }

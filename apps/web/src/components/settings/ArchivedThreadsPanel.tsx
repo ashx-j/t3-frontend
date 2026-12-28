@@ -62,6 +62,9 @@ const ARCHIVE_ACTIONS = [
 ] as const;
 type ArchiveAction = (typeof ARCHIVE_ACTIONS)[number]["action"];
 
+const actionsOf = ({ canUnarchive }: { readonly canUnarchive: boolean }) =>
+  ARCHIVE_ACTIONS.filter(({ action }) => action === "delete" || canUnarchive);
+
 const ARCHIVED_ROW_CHUNK_SIZE = 50;
 const ESTIMATED_ARCHIVED_ROW_PX = 67;
 
@@ -114,7 +117,7 @@ export function ArchivedThreadsPanel() {
     error: archiveError,
     isLoading: isLoadingArchive,
     refresh: refreshArchivedThreads,
-  } = useArchivedThreadSnapshots(scope.environmentIds);
+  } = useArchivedThreadSnapshots(scope.environmentIds, { withCloud: true });
 
   const { groups: archivedGroups, hasMultipleEnvironments } = (() => {
     const selectedProjectKeys =
@@ -122,25 +125,25 @@ export function ArchivedThreadsPanel() {
         ? new Set(scope.members.map((member) => `${member.environmentId}:${member.id}`))
         : null;
     const projectsByEnvironmentAndId = new Map(
-      archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
-        snapshot.projects
+      archivedSnapshots.flatMap(({ environmentId, snapshot, vm }) => {
+        const homeId = vm?.homeId ?? environmentId;
+        return snapshot.projects
           .filter(
             (project) =>
-              selectedProjectKeys === null ||
-              selectedProjectKeys.has(`${environmentId}:${project.id}`),
+              selectedProjectKeys === null || selectedProjectKeys.has(`${homeId}:${project.id}`),
           )
           .map(
             (project) =>
               [
-                `${environmentId}:${project.id}`,
+                `${homeId}:${project.id}`,
                 {
                   ...project,
-                  environmentId,
+                  environmentId: homeId,
                   searchPath: projectSearchPathTerm(project.workspaceRoot),
                 },
               ] as const,
-          ),
-      ),
+          );
+      }),
     );
     const environmentLabels = new Map(
       environments.map((environment) => {
@@ -148,14 +151,17 @@ export function ArchivedThreadsPanel() {
         return [environment.environmentId, secondary ? `${primary} (${secondary})` : primary];
       }),
     );
-    const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
+    const threads = archivedSnapshots.flatMap(({ environmentId, snapshot, vm }) =>
       snapshot.threads.flatMap((thread) => {
-        const project = projectsByEnvironmentAndId.get(`${environmentId}:${thread.projectId}`);
+        const project = projectsByEnvironmentAndId.get(
+          `${vm?.homeId ?? environmentId}:${thread.projectId}`,
+        );
         if (!project) return [];
         return [
           {
             ...presentThreadShell(environmentId, thread),
-            environmentLabel: environmentLabels.get(environmentId) ?? environmentId,
+            environmentLabel: vm?.label ?? environmentLabels.get(environmentId) ?? environmentId,
+            canUnarchive: vm?.isGone !== true,
             project,
           },
         ];
@@ -316,7 +322,7 @@ export function ArchivedThreadsPanel() {
     if (pending.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))) return;
     const result = await settlePromise(async () => {
       const clicked = await readLocalApi()?.contextMenu.show(
-        ARCHIVE_ACTIONS.map(({ action, label }) => ({
+        actionsOf(thread).map(({ action, label }) => ({
           id: action,
           label: m(label),
           destructive: action === "delete",
@@ -362,7 +368,7 @@ export function ArchivedThreadsPanel() {
         }
         control={
           <div className="flex shrink-0 items-center gap-2">
-            {ARCHIVE_ACTIONS.map(({ action, label, threadLabel, Icon }) => (
+            {actionsOf(thread).map(({ action, label, threadLabel, Icon }) => (
               <SharedTooltipTrigger
                 key={action}
                 render={

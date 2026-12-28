@@ -11,7 +11,7 @@ import {
 
 export function useLocalDispatchState(input: {
   environmentId: EnvironmentId;
-  /** The scoped route thread key, which stays the same when a draft is promoted. */
+  /** The scoped route thread key. It changes when a cloud draft becomes a thread on its VM. */
   threadKey: string;
   activeThread: Thread | undefined;
   activeLatestRun: Thread["latestRun"] | null;

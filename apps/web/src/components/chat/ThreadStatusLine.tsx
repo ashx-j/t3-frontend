@@ -7,15 +7,29 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { InlineButton } from "../ui/button";
 
-export function ThreadStatusLine(props: {
-  readonly icon: ReactNode;
-  readonly label: string;
-  readonly actionLabel: string;
-  readonly actionDisabled?: boolean;
-  readonly onAction: () => void;
-  // Set for clock-dependent labels to trigger updates.
-  readonly clockMinute?: string;
-}) {
+export function ThreadStatusLine(
+  props: {
+    readonly icon: ReactNode;
+    readonly label: string;
+    // Set for clock-dependent labels to trigger updates.
+    readonly clockMinute?: string;
+  } & (
+    | { readonly action: ReactNode }
+    | {
+        readonly actionLabel: string;
+        readonly actionDisabled?: boolean;
+        readonly onAction: () => void;
+      }
+  ),
+) {
+  const action =
+    "action" in props ? (
+      props.action
+    ) : (
+      <InlineButton disabled={props.actionDisabled} onClick={props.onAction}>
+        {props.actionLabel}
+      </InlineButton>
+    );
   return (
     <div
       data-chat-thread-status-line="true"
@@ -23,10 +37,8 @@ export function ThreadStatusLine(props: {
     >
       {props.icon}
       <span className="min-w-0 truncate">{props.label}</span>
-      <span aria-hidden="true">·</span>
-      <InlineButton disabled={props.actionDisabled} onClick={props.onAction}>
-        {props.actionLabel}
-      </InlineButton>
+      {action === null ? null : <span aria-hidden="true">·</span>}
+      {action}
     </div>
   );
 }

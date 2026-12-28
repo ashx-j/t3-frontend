@@ -30,6 +30,7 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
+import { OnlyOnVm, useIsOnlyOnVm } from "../../boat/VmOnly";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@t3tools/shared/markdownClipboard";
@@ -517,6 +518,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   const resource = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
+  const isOnlyOnVm = useIsOnlyOnVm(props.environmentId);
   const liveAssetUrl = useAssetUrlState(
     props.environmentId,
     props.pending ? null : resource,
@@ -570,6 +572,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     downloadable: fallbackSrc === undefined,
     pending: props.pending,
   });
+
+  if (src === null && isOnlyOnVm) return <OnlyOnVm environmentId={props.environmentId} />;
 
   if (props.kind === "video") {
     return (

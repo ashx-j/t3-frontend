@@ -5078,6 +5078,8 @@ export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
     Schema.Struct({
       kind: Schema.Literal("synchronized"),
       eventLogId: EventLogId,
+      /** The copy of a cloud thread that this comes from, see `BoatThreadCopy`. */
+      copyId: Schema.optionalKey(Schema.String),
     }),
     Schema.Struct({
       kind: Schema.Literal("snapshot"),
@@ -5090,6 +5092,8 @@ export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
       turnItemsOmitLocalVisible: Schema.optionalKey(Schema.Literal(true)),
       /** For linked thread views that opt in to reusing an unchanged snapshot. */
       snapshotHash: Schema.optionalKey(Schema.String),
+      /** The copy of a cloud thread that this comes from, see `BoatThreadCopy`. */
+      copyId: Schema.optionalKey(Schema.String),
       idTable: IdTableMarker,
     }),
     Schema.Struct({

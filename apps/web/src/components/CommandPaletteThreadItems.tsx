@@ -79,7 +79,7 @@ const providerEntryByEnvironmentAndInstanceIdAtom = Atom.make((get) => {
   const primaryEnvironmentId = get(primaryEnvironmentIdAtom);
   const providersByEnvironment = get(environmentPresentations.providersByEnvironmentAtom);
   const entries = new Map<string, PaletteProviderEntry>();
-  for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
+  for (const [environmentId, presentation] of get(environmentPresentations.allPresentationsAtom)) {
     const derived = deriveProviderInstanceEntries(
       providersByEnvironment.get(environmentId) ??
         (environmentId === primaryEnvironmentId ? get(primaryServerProvidersAtom) : []),
@@ -116,7 +116,7 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
 }
 
 function useConnectedThreadSearch(query: string) {
-  const { environments } = useEnvironments();
+  const { environments } = useEnvironments({ withThreadMachines: true });
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const environmentIds: ReadonlyArray<EnvironmentId> = environments
     .filter((environment) => environment.connection.phase === "connected")

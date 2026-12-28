@@ -1,0 +1,19 @@
+{
+  "defaultLocale": "en",
+  "locales": ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"],
+  "src": [
+    "src/boat/**/*.{ts,tsx}",
+    "src/components/machineSleep.tsx",
+    "src/components/settings/CloudSettings.tsx",
+    "../../packages/client-runtime/src/boat/**/*.{ts,tsx}",
+    "../../packages/client-runtime/src/state/boat.ts",
+    "../../packages/client-runtime/src/connection/machineSleep.ts",
+    "!../../packages/client-runtime/src/**/*.test.{ts,tsx}",
+    "!**/*.test.{ts,tsx}"
+  ],
+  "files": {
+    "gt": {
+      "output": "src/i18n/translations/boat.[locale].json"
+    }
+  }
+}

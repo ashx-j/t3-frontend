@@ -4,6 +4,12 @@ import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEvery
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { startThreadVmConnections } from "./boat/connectThreadVms";
+import { startForgettingDeletedThreads } from "./boat/deleteCloudThread";
+import { startDeletingDraftVms } from "./boat/draftVms";
+import { startFollowingSends, startTakeBacks } from "./boat/takeBack";
+import { startSavingSentThreads } from "./boat/threadSends";
+import { startThreadVmVisits } from "./boat/threadVisits";
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
@@ -13,6 +19,7 @@ import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";
+import { sentThreads } from "./state/threads";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
@@ -32,6 +39,13 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       installCommandPaletteCommands(router, { messages: m }),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),
       startHostFreezeToasts(m),
+      startThreadVmConnections(),
+      startSavingSentThreads(sentThreads),
+      startForgettingDeletedThreads(),
+      startThreadVmVisits(),
+      startFollowingSends(router),
+      startTakeBacks(router),
+      startDeletingDraftVms(),
       startLegacyThreadMigrationToast(m),
       startPermissionUpdateNotices(router, m),
       startGuideRunNotifications(appAtomRegistry, router, m),

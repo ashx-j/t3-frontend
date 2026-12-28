@@ -92,6 +92,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
+import { ThreadVm } from "../../boat/ThreadVm.ts";
+import type { ThreadVmRequest } from "../../boat/ThreadVmRequest.ts";
 import { agentTools, resolveAgentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
@@ -1238,6 +1240,53 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           Effect.provideService(HostProcess.HomeDirectory, home),
         );
         assert.deepInclude(fromHome.settings, { skillOverrides: { lint: "off" } });
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "starts Claude on a thread VM with the rules from home, and again when they change",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-vm-" });
+        const folder = NodePath.join(home, ".t3", "boat");
+        yield* fileSystem.makeDirectory(folder, { recursive: true });
+        const deny = (...rules: ReadonlyArray<string>) =>
+          fileSystem.writeFileString(
+            NodePath.join(folder, "claude-rules.json"),
+            encodeJsonString({ deny: rules, ask: ["Bash(rm *)"] }),
+          );
+        yield* deny("Bash(git push *)");
+        const h = yield* makeClaudeHarness({
+          threadId: ThreadId.make("thread-claude-rules"),
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            launchArgs: `--settings '{"permissions":{"deny":["WebFetch"]}}'`,
+          },
+          runtimePolicy: { runtimeMode: "full-access" },
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(ThreadVm, {} as ThreadVmRequest),
+        );
+        const turn = Effect.gen(function* () {
+          yield* h.startTurn("Go on");
+          yield* h.finishTurn();
+          return h.claude.latestOptions()!;
+        });
+        const first = yield* turn;
+        assert.equal(first.permissionMode, "bypassPermissions");
+        assert.deepInclude(first.settings, {
+          permissions: { deny: ["WebFetch", "Bash(git push *)"], ask: ["Bash(rm *)"] },
+        });
+        yield* deny("Bash(git push *)");
+        assert.strictEqual(yield* turn, first);
+        yield* deny("Bash(git push *)", "Bash(curl *)");
+        assert.deepInclude((yield* turn).settings, {
+          permissions: {
+            deny: ["WebFetch", "Bash(git push *)", "Bash(curl *)"],
+            ask: ["Bash(rm *)"],
+          },
+        });
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

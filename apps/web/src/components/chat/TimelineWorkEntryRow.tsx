@@ -59,6 +59,7 @@ import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
+import { VmOnly } from "../../boat/VmOnly";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadTitle } from "../../state/threadTitles";
 import { useAtomValue } from "@effect/atom-react";
@@ -313,7 +314,9 @@ function ReasoningTraceEntry({
         />
       ) : null}
       {pending || error || unavailable ? (
-        <TurnItemDetailStatus pending={pending} error={error} unavailable={unavailable} />
+        <VmOnly environmentId={ctx.activeThreadEnvironmentId}>
+          <TurnItemDetailStatus pending={pending} error={error} unavailable={unavailable} />
+        </VmOnly>
       ) : null}
     </>
   );

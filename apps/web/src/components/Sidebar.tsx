@@ -1,3 +1,4 @@
+import { newThreadHomeRef } from "@t3tools/client-runtime/boat/thread-machines";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -156,6 +157,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
   useEnvironmentIdentities,
+  useOwnMachineIdentities,
   useConnectedEnvironmentIds,
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
@@ -176,13 +178,14 @@ import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/pro
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
+import { useCanOperateThreads } from "../state/machineSleep";
+import { isThreadGone, readCanChangeThread, readSupportsThreadActions } from "../state/threadWake";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentsWithScope,
-} from "../state/session";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readCloudThreadMenu } from "../boat/cloudThreadMenu";
+import { deletesVm } from "../boat/deleteCloudThread";
+import { isOnThreadVm } from "../boat/threadSends";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -956,7 +959,7 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     })),
   );
   return {
-    environments,
+    environments: useOwnMachineIdentities(),
     projects,
     serverConfigs,
     projectGroups,
@@ -969,18 +972,25 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
 }
 
 function canOperateThreads(
-  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId">>,
+  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "id">>,
   triage = false,
 ): boolean {
-  return threads.every((thread) =>
-    triage
-      ? threadTriagePermitted(thread.environmentId)
-      : readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
+  return threads.every(({ environmentId, id }) =>
+    (triage ? threadTriagePermitted : readCanChangeThread)(scopeThreadRef(environmentId, id)),
   );
 }
 
+/** Without those that the user's own machines delete, because they delete the VM, or it is gone or has lost them. */
+const deletedOnServer = <T extends Pick<SidebarThreadSummary, "environmentId" | "id">>(
+  threads: ReadonlyArray<T>,
+) =>
+  threads.filter(
+    ({ environmentId, id }) =>
+      !isThreadGone(scopeThreadRef(environmentId, id)) && !isOnThreadVm(environmentId),
+  );
+
 function checkThreadOperations(
-  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId">>,
+  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "id">>,
   triage = false,
   m: M,
 ): boolean {
@@ -1053,6 +1063,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     markThreadUnread,
     archiveThread,
     deleteThread,
+    confirmAndDeleteThread,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -1153,10 +1164,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
-  const canOperateRenamingThread = useEnvironmentScope(
-    renamingThreadRef?.environmentId ?? null,
-    AuthOrchestrationOperateScope,
-  );
+  const canOperateRenamingThread = useCanOperateThreads(renamingThreadRef?.environmentId ?? null);
   // Losing operate access cancels the rename without committing the title, so
   // the editor does not return and take focus when access comes back.
   if (renamingThreadRef !== null && !canOperateRenamingThread) setRenamingThreadRef(null);
@@ -1830,7 +1838,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // The ref write stops the compiler memoizing this, and every row receives it.
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
-    if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
+    if (!readCanChangeThread(threadRef)) return;
     setRenamingThreadRef(threadRef);
     setRenamingTitle(title);
     renamingOriginalTitleRef.current = title;
@@ -1839,7 +1847,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
     const originalTitle = renamingOriginalTitleRef.current;
     void (async () => {
-      if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
+      if (!readCanChangeThread(threadRef)) return;
       const trimmed = title.trim();
       setRenamingThreadRef(null);
       if (trimmed.length === 0) {
@@ -3183,7 +3191,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 label: gt`Delete (${{ count }})`,
                 icon: "trash",
                 destructive: true,
-                disabled: !canOperateThreads(selectedThreads),
+                disabled: !canOperateThreads(deletedOnServer(selectedThreads)),
               },
             ],
           ]),
@@ -3205,7 +3213,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   );
                   return current && current.settledOverride !== "settled" ? [current] : [];
                 })
-              : selectedThreads;
+              : clicked.value === "delete"
+                ? deletedOnServer(selectedThreads)
+                : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
@@ -3286,6 +3296,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       if (clicked.value !== "delete") return;
       if (confirmThreadDelete) {
+        const vmDeletes = await Promise.all(
+          selectedThreads.map((thread) =>
+            deletesVm(scopeThreadRef(thread.environmentId, thread.id)),
+          ),
+        );
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
@@ -3297,6 +3312,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
               )}`,
               gt`This permanently clears conversation history for these threads.`,
+              ...(vmDeletes.includes(true)
+                ? [gt`The cloud machines of these threads go too.`]
+                : []),
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -3305,10 +3323,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       if (
         !checkThreadOperations(
-          threadKeys.flatMap((threadKey) => {
-            const thread = threadByKeyRef.current.get(threadKey);
-            return thread ? [thread] : [];
-          }),
+          deletedOnServer(
+            threadKeys.flatMap((threadKey) => {
+              const thread = threadByKeyRef.current.get(threadKey);
+              return thread ? [thread] : [];
+            }),
+          ),
           undefined,
           messages,
         )
@@ -3424,11 +3444,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           threadByKeyRef.current.get(threadKey) ??
           searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
         if (!thread) return;
+        const cloudMenu = readCloudThreadMenu(threadRef, messages, {
+          confirmAndDeleteThread,
+          markThreadUnread,
+        });
+        if (cloudMenu !== null) {
+          const picked = await settlePromise(() =>
+            api.contextMenu.show(cloudMenu.items, position, source, { look: "panel" }),
+          );
+          if (picked._tag === "Success" && picked.value !== null) void cloudMenu.run(picked.value);
+          return;
+        }
         const threadWorkspacePath =
           thread.worktreePath ??
           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot ??
           null;
-        const configLoaded = serverConfigs.has(thread.environmentId);
+        const configLoaded = readSupportsThreadActions(thread.environmentId);
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
@@ -3445,11 +3476,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
               {
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
+                canOperate: readCanChangeThread(threadRef),
+                canTriage: threadTriagePermitted(threadRef),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
@@ -3639,7 +3667,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
+            if (confirmThreadDelete && !(await deletesVm(threadRef))) {
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
@@ -4263,8 +4291,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }}
                             newThreadDestinations={() =>
                               threadGroupDestinations({
-                                members: threads.filter(
-                                  (t) => t.group?.id === outline.group.id && t.archivedAt === null,
+                                members: threads.flatMap((t) =>
+                                  t.group?.id === outline.group.id && t.archivedAt === null
+                                    ? (newThreadHomeRef(t, projects) ?? [])
+                                    : [],
                                 ),
                                 projectLabel: (projectRef) => {
                                   const key =

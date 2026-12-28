@@ -197,6 +197,14 @@ const reserveLargeUploadSpace = (directory: string, sizeBytes: number) => {
   );
 };
 
+let uploadsUnderWay = 0;
+/** Whether a client sends a file right now. */
+export const isUploading = Effect.sync(() => uploadsUnderWay > 0);
+const countUpload = Effect.acquireRelease(
+  Effect.sync(() => void (uploadsUnderWay += 1)),
+  () => Effect.sync(() => void (uploadsUnderWay -= 1)),
+);
+
 export type StoreAttachmentUploadResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly status: number; readonly detail: string };
@@ -238,6 +246,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
   let receivedBytes = 0;
   const bodyStream = body instanceof Uint8Array ? Stream.make(body) : body;
   return yield* Effect.gen(function* () {
+    yield* countUpload;
     const directory = path.dirname(finalPath);
     // Made first, so a new attachments directory still gets its free space checked.
     yield* fileSystem.makeDirectory(directory, { recursive: true });

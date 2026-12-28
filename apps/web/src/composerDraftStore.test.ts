@@ -89,6 +89,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "./composerDraftStore";
+import { keepsEarlierHandOver } from "./boat/handOver";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import {
   addPreparingComposerImages,
@@ -1292,6 +1293,64 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(reload().draftThreadsByThreadKey[draftId]?.promotedTo).toEqual(
       scopeThreadRef(TEST_ENVIRONMENT_ID, threadId),
     );
+  });
+
+  it.each([
+    ["fix the build", undefined, null],
+    ["fix the build and the docs", "fix the build and the docs", null],
+    // The machine has the first version and refuses this one, which comes back into the composer.
+    ["fix the build and the docs", "fix the build and the docs", "has the first version"],
+    // This one arrives, and a second reload brings it back.
+    ["fix the build and the docs", undefined, "does not have the first version"],
+  ])("a sent cloud draft that a reload brought back as %j leaves %j", (prompt, kept, machine) => {
+    const store = useComposerDraftStore.getState();
+    const vmId = EnvironmentId.make("cloud-vm");
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store.setPrompt(draftId, "fix the build");
+    store.setDraftThreadContext(draftId, { cloud: { environmentId: vmId, host: projectRef } });
+    store.clearComposerContent(draftId, { keepSavedUntil: new Promise(() => {}) });
+
+    useComposerDraftStore.setState(
+      useComposerDraftStore.persist.getOptions().merge!(
+        JSON.parse(
+          JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+        ),
+        useComposerDraftStore.getInitialState(),
+      ),
+    );
+    expect(draftByKey(draftId)?.prompt).toBe("fix the build");
+    store.setPrompt(draftId, prompt);
+    if (machine !== null) {
+      keepsEarlierHandOver(draftId, () => machine === "has the first version");
+      store.clearComposerContent(draftId, { keepSavedUntil: new Promise<void>(() => {}) });
+      store.setPrompt(draftId, prompt);
+    }
+    store.markDraftThreadPromoting(draftId, scopeThreadRef(vmId, threadId));
+    store.finalizePromotedDraftThread(draftId);
+
+    expect(draftFor(threadId, vmId)?.prompt).toBe(kept);
+  });
+
+  it("remembers the VM of a cloud draft across a reload and drops it elsewhere", () => {
+    const store = useComposerDraftStore.getState();
+    const cloud = { environmentId: EnvironmentId.make("cloud-vm"), host: projectRef };
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store.setPrompt(draftId, "fix the build");
+    store.setDraftThreadContext(draftId, { cloud, environmentSelection: "manual" });
+
+    const reloaded = useComposerDraftStore.persist
+      .getOptions()
+      .merge?.(
+        JSON.parse(
+          JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+        ),
+        useComposerDraftStore.getInitialState(),
+      );
+    expect(reloaded?.draftThreadsByThreadKey[draftId]?.cloud).toEqual(cloud);
+
+    store.setDraftThreadContext(draftId, { projectRef: remoteProjectRef });
+    expect(store.getDraftSession(draftId)?.cloud).toBeUndefined();
+    expect(store.getComposerDraft(draftId)?.prompt).toBe("fix the build");
   });
 
   it("clears branch and worktree but keeps env mode when remapping a draft to another environment", () => {

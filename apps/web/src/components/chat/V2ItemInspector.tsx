@@ -23,6 +23,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
+import { OnlyOnVm, useIsOnlyOnVm } from "../../boat/VmOnly";
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
@@ -233,6 +234,10 @@ export function TurnItemDetailStatus(props: {
 
 function ToolOutput(props: ToolOutputState) {
   const gt = useGT();
+  const isOnlyOnVm = useIsOnlyOnVm(props.environmentId);
+  if (isOnlyOnVm && !props.output && (props.pending || props.error)) {
+    return <OnlyOnVm environmentId={props.environmentId} />;
+  }
   return props.output ? (
     <StructuredValue value={props.output} highlightJson />
   ) : props.pending ? (

@@ -50,6 +50,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  MoonIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -75,6 +76,7 @@ import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
+import { isThreadGoneAtom } from "../../boat/threadSends";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
@@ -83,11 +85,9 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentScopeDenied,
-} from "../../state/session";
+import { useCanOperateThreads } from "../../state/machineSleep";
+import { useEnvironmentScopeDenied } from "../../state/session";
+import { readCanChangeThread } from "../../state/threadWake";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
@@ -167,6 +167,7 @@ import {
   type SidebarRowLine,
   type SidebarRowToken,
 } from "./sidebarRowLayout";
+import { useMachineSleepLabel } from "../machineSleep";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -700,10 +701,7 @@ export function SortableThreadRow(
   },
 ) {
   const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
-  const canOperateThread = useEnvironmentScope(
-    rowProps.thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
+  const canOperateThread = useCanOperateThreads(rowProps.thread.environmentId);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
     disabled:
@@ -799,6 +797,7 @@ const TOP_STATUS_ICONS = {
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
+  asleep: MoonIcon,
 } as const;
 
 export function TopStatusIcon(props: {
@@ -894,15 +893,27 @@ export function resolveThreadStatusPresentation(
                       : null;
 }
 
+const BUSY_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
+  "connecting",
+  "reconnecting",
+  "offline",
+  "preparing",
+  "working",
+  "waiting",
+]);
+
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
 export function resolveSidebarThreadStatus(
   thread: SidebarThreadSummary,
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
+  sleepLabel: string | null = null,
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const awakeStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  // Nothing runs on a machine that sleeps, whatever its thread last reported.
+  const status = sleepLabel !== null && BUSY_STATUSES.has(awakeStatus) ? "ready" : awakeStatus;
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const isWoke =
@@ -921,12 +932,15 @@ export function resolveSidebarThreadStatus(
           icon: "connection" as const,
           className: "text-muted-foreground",
         }
-      : resolveThreadStatusPresentation(gt, {
+      : (resolveThreadStatusPresentation(gt, {
           status,
           goal: thread.goal?.status === "active",
           woke: isWoke,
           unread: isUnread,
-        });
+        }) ??
+        (sleepLabel === null
+          ? null
+          : { label: sleepLabel, icon: "asleep" as const, className: "text-muted-foreground" }));
   return { status, topStatus, isWoke, isUnread };
 }
 
@@ -1140,15 +1154,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
-  const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
-  const canTriageThread = !useEnvironmentScopeDenied(
+  const isThreadGone = useAtomValue(isThreadGoneAtom(threadKey));
+  const canOperateThread = useCanOperateThreads(thread.environmentId) && !isThreadGone;
+  const isTriageDenied = useEnvironmentScopeDenied(
     thread.environmentId,
     AuthOrchestrationOperateScope,
   );
-  const pendingSync = useAtomValue(
+  const canTriageThread = !isTriageDenied && !isThreadGone;
+  const settlementSupported = props.settlementSupported && !isThreadGone;
+  const waitsForSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
   );
+  const pendingSync = waitsForSync && !isThreadGone;
   const { leaseLiveStatus: leased, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isActive,
   );
@@ -1221,6 +1239,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     lastVisitedAt,
     props.wokeAt,
     gt,
+    useMachineSleepLabel(thread.environmentId),
   );
   const shouldRecede = shouldRecedeThreadListRow({
     status,
@@ -1285,11 +1304,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
-    if (
-      event.key === "F2" &&
-      !isRenaming &&
-      readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
-    ) {
+    if (event.key === "F2" && !isRenaming && readCanChangeThread(threadRef)) {
       event.preventDefault();
       onStartRename(threadRef, thread.title);
       return;
@@ -1300,7 +1315,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
-      !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
+      !readCanChangeThread(threadRef) ||
       isRenaming ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1387,7 +1402,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const hasRowActions =
-    (props.settlementSupported || showSnoozeButton || hasUnsentDraft) &&
+    (settlementSupported || showSnoozeButton || hasUnsentDraft) &&
     props.sweepAction === null &&
     !props.sortable?.isDragging &&
     !jumpHintLabel;
@@ -2018,7 +2033,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const hoverControlRenders =
       variantAction === "unsnooze"
         ? props.snoozeSupported
-        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
+        : settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
     return (
       <li
         data-thread-item={threadKey}
@@ -2251,7 +2266,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
-                    {props.settlementSupported ? (
+                    {settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
                         render={
@@ -2441,7 +2456,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     onDismissWoke={handleDismissWoke}
                   />
                 ) : null}
-                {props.settlementSupported ? (
+                {settlementSupported ? (
                   <SharedTooltipTrigger
                     side="right"
                     render={

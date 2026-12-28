@@ -73,6 +73,7 @@ import {
 import { toBranchActionErrorMessage } from "./BranchToolbar.logic";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
+import { useIsOnlyOnVm } from "~/boat/VmOnly";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
@@ -1127,6 +1128,7 @@ function CheckoutGitActionsControl({
     gitStatusForActions,
     changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
   );
+  const lacksChanges = useIsOnlyOnVm(activeEnvironmentId) && !resolvedChangesTotals;
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
   const changesBaseLabel = resolvedChangesTotals
@@ -1852,7 +1854,7 @@ function CheckoutGitActionsControl({
         </div>
       )}
 
-      {showChanges && isRepo && !quietEmptyDraft ? (
+      {showChanges && isRepo && !quietEmptyDraft && !lacksChanges ? (
         <Tooltip>
           <TooltipTrigger
             render={

@@ -10,6 +10,7 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
+import { foldThreadMachineProjects } from "@t3tools/client-runtime/boat/thread-machines";
 import { selectProjectWithProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { msg, mSource, type Msg } from "gt-react";
 
@@ -201,6 +202,12 @@ export function buildPhysicalToLogicalProjectKeyMap(input: {
     for (const member of group.members) {
       mapping.set(member.physicalProjectKey, group.key);
     }
+  }
+  for (const { project, home } of foldThreadMachineProjects(input.projects).folded) {
+    mapping.set(
+      derivePhysicalProjectKey(project),
+      mapping.get(derivePhysicalProjectKey(home)) ?? derivePhysicalProjectKey(home),
+    );
   }
   projectKeyMaps.set(input.projects, {
     sidebarProjectGroupingMode: input.settings.sidebarProjectGroupingMode,

@@ -35,6 +35,8 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
      * holds it for the signed-in account, so signing out or switching accounts removes it.
      */
     pairedOver: Schema.optionalKey(Schema.Literal("t3-connect")),
+    /** The VM of one cloud thread. Saved, because lists must leave it out while it sleeps too. */
+    threadMachine: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 

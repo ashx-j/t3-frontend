@@ -57,6 +57,12 @@ import {
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
+import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
+import { useCloudDraft } from "../boat/useCloudDraft";
+import { useCloudMachine } from "../boat/useCloudMachine";
+import { GoneThreadBar } from "../boat/GoneThreadBar";
+import { isThreadGoneAtom } from "../boat/threadSends";
+import { useCloudSend } from "../boat/useCloudSend";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
@@ -188,6 +194,7 @@ import {
   type SetStateAction,
   use,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -416,6 +423,7 @@ import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
+  pickedEnvironmentId,
   resolveEffectiveEnvMode,
   resolveLocalCheckoutBranchMismatch,
   shouldShowComposerContextStrip,
@@ -435,6 +443,9 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
+import { useIsFirstConnection, useWakeForThread } from "./machineSleep";
+import { useCanOperateThreads } from "../state/machineSleep";
+import { canSendToMachine, readCanOperateThreads } from "../state/threadPermission";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -642,11 +653,14 @@ export default function ChatView(props: ChatViewProps) {
     parentPanel?.hostRef ?? null,
     selectShellWorktreePath,
   );
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
+  const cloudSend = useCloudSend(routeThreadRef);
+  // The composer keeps a second message while the VM cannot say yet what this client may do there.
+  const canOperateThread =
+    useCanOperateThreads(environmentId) || cloudSend.sendBlockReason !== null;
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
@@ -666,9 +680,11 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
-  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
-    reportFailure: false,
-  });
+  const startThreadTurn = useOrchestrationCommand(
+    threadEnvironment.startTurn,
+    { reportFailure: false },
+    readCanOperateThreads,
+  );
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
@@ -680,7 +696,7 @@ export default function ChatView(props: ChatViewProps) {
     label: "load earlier thread history",
     reportFailure: false,
   });
-  const { environments } = useEnvironments();
+  const { environments } = useEnvironments({ withThreadMachines: true });
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const primaryEnvironment = usePrimaryEnvironment();
   const environmentById = new Map(
@@ -696,7 +712,7 @@ export default function ChatView(props: ChatViewProps) {
         : null,
   );
   const serverThreadShell = useQuietThreadShell(routeThreadRef);
-  const routeThreadDetailRef = resolveThreadDetailRef(routeThreadRef, {
+  const routeThreadDetailRef = resolveThreadDetailRef(cloudSend.isUnsent ? null : routeThreadRef, {
     shellExists: serverThreadShell !== null,
     waitForShell: draftThread !== null,
   });
@@ -752,12 +768,15 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const threadStatus = useThreadStatus(routeThreadDetailRef);
   const threadSyncError = useThreadError(routeThreadDetailRef);
-  const threadSyncPhase = resolveThreadSyncPhase({
-    detailExists: serverProjection !== null,
-    shellExists: serverThread !== null,
-    status: threadStatus,
-    hasError: threadSyncError !== null,
-  });
+  const threadSyncPhase =
+    cloudSend.isUnsent || (cloudSend.message !== null && serverProjection === null)
+      ? null
+      : resolveThreadSyncPhase({
+          detailExists: serverProjection !== null,
+          shellExists: serverThread !== null,
+          status: threadStatus,
+          hasError: threadSyncError !== null,
+        });
   const syncingPrimaryThread =
     environmentId === primaryEnvironment?.environmentId &&
     threadSyncError === null &&
@@ -847,7 +866,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return ids;
   })();
-  const settings = useEnvironmentSettings(environmentId);
+  const settings = useEnvironmentSettings(cloudSend.configEnvironmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
@@ -942,7 +961,12 @@ export default function ChatView(props: ChatViewProps) {
     optimisticBlobPreviews.handOff(optimisticState);
     setHeldOptimisticUserMessages(optimisticState);
   }
-  const optimisticUserMessages = optimisticState.messages;
+  const optimisticUserMessages =
+    cloudSend.message !== null &&
+    optimisticState.messages.length === 0 &&
+    serverConversationRows.length === 0
+      ? [cloudSend.message]
+      : optimisticState.messages;
   const setOptimisticUserMessages = (action: SetStateAction<ChatMessage[]>) =>
     setHeldOptimisticUserMessages((state) =>
       applyOptimisticUserMessagesAction(state, threadId, action),
@@ -1109,7 +1133,7 @@ export default function ChatView(props: ChatViewProps) {
     : undefined;
   const isServerThread = serverThread !== null;
   const serverThreadProviders = serverThread
-    ? (providersByEnvironment.get(serverThread.environmentId) ?? [])
+    ? (providersByEnvironment.get(cloudSend.configEnvironmentId) ?? [])
     : [];
   const serverThreadModelSelection = serverThread
     ? resolveUnstartedThreadModelSelection(serverThread, serverThreadProviders, () =>
@@ -1490,6 +1514,8 @@ export default function ChatView(props: ChatViewProps) {
     activeThread == null ? null : (environmentById.get(activeThread.environmentId) ?? null);
   const activeEnvironmentUnavailable =
     activeEnvironment !== null && activeEnvironment.connection.phase !== "connected";
+  const sendWakesMachine = canSendToMachine(activeEnvironment?.connection.sleep);
+  useWakeForThread(routeThreadKey, activeEnvironment);
   const activeEnvironmentUnavailableLabel = activeEnvironment?.label ?? null;
   const activeEnvironmentUnavailableState = (() => {
     if (!activeEnvironmentUnavailable || !activeEnvironmentUnavailableLabel || !activeEnvironment) {
@@ -1512,8 +1538,17 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch && draftId !== null,
   );
-  const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;
-  const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
+  const { machines, host: cloudHost } = useCloudMachine({
+    machines: logicalProjectEnvironments,
+    environmentId,
+    project: activeProject,
+    isScratch: activeProjectIsScratch,
+    draftId,
+    draft: draftThread,
+  });
+  const hasMultipleEnvironments = machines.length > 1;
+  const canAutoBalanceEnvironments =
+    logicalProjectEnvironments.length > 1 && !activeProjectIsScratch;
 
   const pullRequestLinking = usePullRequestLinking(environmentId);
   // Best effort: the thread already exists, so a failed link is only logged.
@@ -1547,7 +1582,11 @@ export default function ChatView(props: ChatViewProps) {
   const providerStatuses = resolveProvidersForCwd(
     (providerEnvironmentId === undefined
       ? undefined
-      : providersByEnvironment.get(providerEnvironmentId)) ?? EMPTY_PROVIDERS,
+      : providersByEnvironment.get(
+          providerEnvironmentId === environmentId
+            ? cloudSend.configEnvironmentId
+            : providerEnvironmentId,
+        )) ?? EMPTY_PROVIDERS,
     gitCwd,
   );
   const composerModelSelectionApplies = draftModelSelectionApplies(
@@ -1647,8 +1686,11 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable,
     activeEnvironmentUnavailableState,
     activeThreadEnvironmentId: activeThread?.environmentId ?? null,
+    activeThreadRef,
     serverConfig,
-    hasMultipleRegisteredEnvironments: environments.length > 1,
+    hasMultipleRegisteredEnvironments:
+      environments.filter(({ entry }) => !isThreadMachine(entry)).length > 1 &&
+      activeProject?.threadMachine !== true,
     automaticEnvironment,
     autoUpdateEnvironments,
   });
@@ -1829,9 +1871,11 @@ export default function ChatView(props: ChatViewProps) {
     stopRequested:
       steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
   });
+  // The user's machine only takes the message then. The agent starts later, on the thread's own page.
+  const isStartingRun = isSendBusy && !draftThread?.cloud;
   const isWorking = deriveTimelineWorking({
     phase,
-    isSendBusy,
+    isSendBusy: isStartingRun,
     isCompacting,
     runlessWorkStartedAt,
   });
@@ -1865,7 +1909,7 @@ export default function ChatView(props: ChatViewProps) {
   const providerStartingRun =
     activeActivityRun?.providerStartingLabelMsg !== undefined
       ? activeActivityRun
-      : isSendBusy &&
+      : isStartingRun &&
           dispatchedProviderEntry !== undefined &&
           dispatchedProviderStartup !== null &&
           (activeActivityRun === null || !ACTIVE_RUN_STATUSES.has(activeActivityRun.status))
@@ -2150,7 +2194,8 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const isThreadGone = useAtomValue(isThreadGoneAtom(routeThreadKey));
+  const composerMounted = !showProviderSubagentBar && !isThreadGone;
   // A thread with messages gets the one-row composer bar, with its model control under the card.
   const composerBar = composerMounted && !isDraftHeroState;
   const [composerLedgeElement, setComposerLedgeElement] = useState<HTMLDivElement | null>(null);
@@ -2217,7 +2262,7 @@ export default function ChatView(props: ChatViewProps) {
     autoEnvironmentLabel,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
-    onEnvironmentChangeStable,
+    onEnvironmentChangeStable: onMachineChangeStable,
   } = useDraftEnvironmentRouting({
     draftId,
     draftThread,
@@ -2235,6 +2280,19 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectIsScratch,
     projectGroupingSettings,
     sendInFlightRef,
+  });
+  const cloudSendRef = useRef<(() => void) | null>(null);
+  const cloudDraft = useCloudDraft({
+    draftId,
+    draft: draftThread,
+    host: cloudHost,
+    machines,
+    hasSecuredKey: hasSecuredKeys,
+    providers: providerStatuses,
+    composerRef,
+    onEnvironmentChange: onMachineChangeStable,
+    isSending: isSendBusy,
+    sendRef: cloudSendRef,
   });
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
@@ -2738,16 +2796,18 @@ export default function ChatView(props: ChatViewProps) {
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
-  const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
-    isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
-  });
+  const workspaceModesOffered =
+    !cloudSend.isCopyOnly &&
+    offersWorkspaceModes({
+      isScratchProject: activeProjectIsScratch,
+      isGitRepo,
+      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
+    });
   const showComposerContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
-      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      hasActiveProject: activeProject !== null && composerMounted,
     });
   const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
@@ -2757,6 +2817,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const prepareWorktreeOnEdit = useStableCallback(() => {
     if (!isLocalDraftThread || sendEnvMode !== "worktree" || activeWorktreePath) return;
+    if (cloudDraft.active) return;
     createWorktreeWhileTyping(
       appAtomRegistry,
       vcsEnvironment,
@@ -3276,14 +3337,20 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
-    const heldSendItems = composerSendHeld
-      ? [
-          heldComposerSendBannerItem(
-            { draftTarget: composerDraftTarget, onCancel: cancelHeldSendStable },
-            messages,
-          ),
-        ]
-      : [];
+    const cloudBanner = cloudDraft.bannerItem ?? cloudSend.bannerItem;
+    const heldSendItems = cloudBanner
+      ? [cloudBanner]
+      : composerSendHeld
+        ? [
+            heldComposerSendBannerItem(
+              { draftTarget: composerDraftTarget, onCancel: cancelHeldSendStable },
+              messages,
+            ),
+          ]
+        : [];
+    const systemItems = cloudSend.isUnsent
+      ? []
+      : [...cloudSend.agentFilesNotice, ...systemComposerBannerItems];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3294,7 +3361,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
-        ...systemComposerBannerItems,
+        ...systemItems,
         ...handoffItems,
       ];
     }
@@ -3307,7 +3374,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
-      ...systemComposerBannerItems,
+      ...systemItems,
       ...handoffItems,
       branchMismatchBannerItem(
         {
@@ -3435,12 +3502,12 @@ export default function ChatView(props: ChatViewProps) {
       "composer.cycleHost": ({ event }) => {
         if (!canChangeEnvironment) return false;
         if (event.repeat) return;
-        const currentId = readPendingEnvironmentChange()?.environmentId ?? environmentId;
-        const index = logicalProjectEnvironments.findIndex(
-          (env) => env.environmentId === currentId,
-        );
-        const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
-        if (next) onEnvironmentChangeStable(next.environmentId);
+        const currentId =
+          readPendingEnvironmentChange()?.environmentId ??
+          pickedEnvironmentId(machines, environmentId);
+        const index = machines.findIndex((env) => env.environmentId === currentId);
+        const next = machines[(index + 1) % machines.length];
+        if (next) cloudDraft.onEnvironmentChange(next.environmentId);
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
@@ -3664,6 +3731,8 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const isBoundForCloud = cloudSend.standsIn || cloudDraft.handOver !== null;
+  const cloudBlockReason = cloudDraft.sendBlockReason ?? cloudSend.sendBlockReason;
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
@@ -3684,7 +3753,8 @@ export default function ChatView(props: ChatViewProps) {
     knownIsGitRepo,
     phase,
     runtimeMode,
-    sendEnvMode,
+    // The VM makes the worktree, so the user's machine prepares none.
+    sendEnvMode: cloudDraft.active ? "local" : sendEnvMode,
     worktreeRepositories,
     startFromOrigin,
     localCheckoutBranchMismatch,
@@ -3699,8 +3769,8 @@ export default function ChatView(props: ChatViewProps) {
     feedbackUploadsInFlightRef,
     queuedRunEdit,
     isRevertingCheckpoint,
-    threadDetailLoading,
-    activeEnvironmentUnavailable,
+    threadDetailLoading: threadDetailLoading || cloudBlockReason !== null,
+    activeEnvironmentUnavailable: activeEnvironmentUnavailable && !sendWakesMachine,
     isSendBusy,
     sendQueuesBehindSetup,
     isDraftHeroState,
@@ -3717,6 +3787,7 @@ export default function ChatView(props: ChatViewProps) {
     needsLoadBalancing,
     loadBalancing,
     refreshBeforeSend,
+    cloudSend: cloudDraft.send,
     readPendingEnvironmentChange,
     pendingApprovals,
     respondingRequestIds,
@@ -3756,6 +3827,9 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  useImperativeHandle(cloudSendRef, () => () => void onComposerSendStable(), [
+    onComposerSendStable,
+  ]);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -3820,7 +3894,7 @@ export default function ChatView(props: ChatViewProps) {
       if (
         currentRouteThreadKeyRef.current !== routeThreadKey ||
         composerRef.current?.getAttachmentTargetKey() !== draftKey ||
-        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+        !readCanOperateThreads(environmentId)
       )
         return;
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
@@ -3951,7 +4025,12 @@ export default function ChatView(props: ChatViewProps) {
     workLocallyResendReady,
   ]);
 
-  const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
+  const isFirstConnection = useIsFirstConnection(activeEnvironment);
+  const shownThreadSyncPhase = isFirstConnection
+    ? threadSyncPhase
+    : activeEnvironmentUnavailable
+      ? null
+      : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
@@ -4251,7 +4330,8 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
+              activeThreadTitle={cloudDraft.handOver?.title ?? activeThread.title}
+              nextVmId={cloudDraft.handOver?.environmentId}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4551,6 +4631,12 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {isThreadGone && !showProviderSubagentBar && activeThread ? (
+                              <GoneThreadBar
+                                threadRef={routeThreadRef}
+                                projectRef={scopeProjectRef(environmentId, activeThread.projectId)}
+                              />
+                            ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 onPromptEdit={prepareWorktreeOnEdit}
@@ -4558,6 +4644,7 @@ export default function ChatView(props: ChatViewProps) {
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={
+                                  !cloudDraft.active &&
                                   serverConfig?.environment.capabilities
                                     .requiredWorktreeBootstrap === true
                                 }
@@ -4603,6 +4690,7 @@ export default function ChatView(props: ChatViewProps) {
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`
                                         : null) ??
+                                      cloudBlockReason ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
                                       (isEnvironmentChanging
                                         ? gt`Preparing machine`
@@ -4639,7 +4727,11 @@ export default function ChatView(props: ChatViewProps) {
                                     ? openUsageLimits
                                     : undefined
                                 }
-                                environmentUnavailable={activeEnvironmentUnavailableState}
+                                environmentUnavailable={
+                                  cloudSend.isUnsent || sendWakesMachine
+                                    ? null
+                                    : activeEnvironmentUnavailableState
+                                }
                                 activePendingApproval={activePendingApproval}
                                 pendingApprovals={pendingApprovals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
@@ -4707,7 +4799,10 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
-                                getModelDisabledReason={getModelDisabledReason}
+                                getModelDisabledReason={(instanceId, model) =>
+                                  cloudDraft.modelDisabledReason(instanceId) ??
+                                  getModelDisabledReason(instanceId, model)
+                                }
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
                                 focusComposer={focusComposerStable}
                                 scheduleComposerFocus={scheduleComposerFocusStable}
@@ -4753,7 +4848,9 @@ export default function ChatView(props: ChatViewProps) {
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">
                                 <BranchToolbar
-                                  forceNewWorktree={multipleModelSelections !== null}
+                                  forceNewWorktree={
+                                    multipleModelSelections !== null || cloudDraft.active
+                                  }
                                   ref={branchToolbarRef}
                                   environmentId={activeThread.environmentId}
                                   threadId={activeThread.id}
@@ -4781,7 +4878,7 @@ export default function ChatView(props: ChatViewProps) {
                                     ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
                                     : {})}
                                   {...(canChangeEnvironment
-                                    ? { onEnvironmentChange: onEnvironmentChangeStable }
+                                    ? { onEnvironmentChange: cloudDraft.onEnvironmentChange }
                                     : {})}
                                   autoEnvironmentLabel={autoEnvironmentLabel}
                                   onAutoEnvironment={
@@ -4792,7 +4889,7 @@ export default function ChatView(props: ChatViewProps) {
                                       ? onAutoEnvironmentStable
                                       : undefined
                                   }
-                                  availableEnvironments={logicalProjectEnvironments}
+                                  availableEnvironments={machines}
                                   {...(isServerThread
                                     ? {}
                                     : {
@@ -4860,7 +4957,9 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadDetailsPanelHost
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
-                  forceNewWorktree={multipleModelSelections !== null}
+                  forceNewWorktree={
+                    multipleModelSelections !== null || cloudDraft.active || cloudSend.standsIn
+                  }
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}
                   projectId={detailsProjectId}
@@ -4869,13 +4968,15 @@ export default function ChatView(props: ChatViewProps) {
                   {...(draftId ? { draftId } : {})}
                   composerDraftTarget={composerDraftTarget}
                   activeProjectName={activeProject?.title}
-                  activeProjectScripts={activeProject ? activeProjectScripts : undefined}
+                  activeProjectScripts={
+                    activeProject && !isBoundForCloud ? activeProjectScripts : undefined
+                  }
                   preferredScriptId={
                     activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null
                   }
                   keybindings={keybindings}
                   availableEditors={availableEditors}
-                  showOpenInPicker={showOpenInPicker}
+                  showOpenInPicker={showOpenInPicker && !isBoundForCloud}
                   openInShortcutEnabled={
                     !(
                       rightPanelOpen &&
@@ -4889,7 +4990,7 @@ export default function ChatView(props: ChatViewProps) {
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={workspaceLocked}
                   machineLocked={machineLocked}
-                  availableEnvironments={logicalProjectEnvironments}
+                  availableEnvironments={machines}
                   autoEnvironmentLabel={autoEnvironmentLabel}
                   onAutoEnvironment={
                     draftId &&
@@ -4900,7 +5001,7 @@ export default function ChatView(props: ChatViewProps) {
                       : undefined
                   }
                   {...(canChangeEnvironment
-                    ? { onEnvironmentChange: onEnvironmentChangeStable }
+                    ? { onEnvironmentChange: cloudDraft.onEnvironmentChange }
                     : {})}
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}

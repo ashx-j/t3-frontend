@@ -96,6 +96,39 @@ it.effect("keeps what it read while a linked environment is out of reach, and as
   }),
 );
 
+it.effect("names the copy that confirmed the held snapshot, or none once the link did", () =>
+  Effect.gen(function* () {
+    const answers: ReadonlyArray<OrchestrationV2ThreadStreamItem> = [
+      {
+        kind: "snapshot",
+        snapshotSequence: 1,
+        projection: v2Projection,
+        snapshotHash: "hash",
+        copyId: "first",
+      },
+      { kind: "synchronized", copyId: "second" },
+      { kind: "synchronized" },
+    ];
+    let asked = 0;
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: () =>
+        Stream.make(answers[asked++]!).pipe(Stream.concat(Stream.fail(failure("unreachable")))),
+      historyPage: () => Effect.die("No page is asked for."),
+    }).pipe(
+      Stream.filter(({ error }) => error === null),
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+    const copyIds = new Array<string | undefined>();
+    for (const _ of answers) {
+      copyIds.push((yield* Queue.take(views)).snapshot?.copyId);
+      yield* TestClock.adjust(LINKED_THREAD_RETRY_MS);
+    }
+    expect(copyIds).toEqual(["first", "second", undefined]);
+  }),
+);
+
 it.effect("loads the turns before a snapshot's window once per request", () =>
   Effect.gen(function* () {
     const asked: string[] = [];

@@ -30,7 +30,10 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -182,6 +185,11 @@ export async function startFanoutThread(input: {
  */
 export async function rewindToMessage(input: {
   readonly message: ChatMessage;
+  /**
+   * For a message that no thread has any more. Its text is in the composer, only the chips still name
+   * the old attachments, and each attachment keeps its id, so that a repeat can tell what is back.
+   */
+  readonly isTakenBack?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadRef: ScopedThreadRef;
   readonly threadId: ThreadId;
@@ -233,7 +241,7 @@ export async function rewindToMessage(input: {
       );
     }
     const commandId = CommandId.make(randomUUID());
-    const unrestored = await waitForRevertedMessage(
+    const unrestored = await (input.isTakenBack ? async () => [] : waitForRevertedMessage)(
       input.routeThreadRef,
       input.turnCount,
       commandId,
@@ -294,9 +302,12 @@ export async function rewindToMessage(input: {
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, string>();
     files.forEach((file, index) => {
+      const originalId = message.attachments?.[index]?.id ?? "";
       const attachment = {
         // An annotation finds its screenshot by sharing its id.
-        id: annotationIdByScreenshot.get(message.attachments?.[index]?.id ?? "") ?? randomUUID(),
+        id:
+          annotationIdByScreenshot.get(originalId) ??
+          (input.isTakenBack ? originalId : randomUUID()),
         name: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
@@ -372,8 +383,14 @@ export async function rewindToMessage(input: {
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
     const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
-    const nextPrompt =
-      restoredPrompt.length === 0
+    const nextPrompt = input.isTakenBack
+      ? currentPrompt.startsWith(message.text)
+        ? restoredPrompt + currentPrompt.slice(message.text.length)
+        : replaceComposerContextReferences(
+            currentPrompt,
+            ({ contextId, source }) => attachmentChips.get(contextId) ?? source,
+          )
+      : restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`

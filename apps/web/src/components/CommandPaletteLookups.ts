@@ -52,7 +52,7 @@ function sameLocationSources(
 // Only what the palette shows of each environment, so a settings or keybindings push does not
 // rebuild every palette row.
 const environmentLocationSourcesAtom = Atom.make((get) =>
-  [...get(environmentPresentations.presentationsAtom)].map(
+  [...get(environmentPresentations.allPresentationsAtom)].map(
     ([environmentId, presentation]): EnvironmentLocationSource => {
       const isPrimary = presentation.entry.target._tag === "PrimaryConnectionTarget";
       return {

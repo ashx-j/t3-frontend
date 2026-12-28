@@ -85,6 +85,8 @@ export class WorktreeSetupTracker extends Context.Service<
       Scope.Scope
     >;
     readonly stopWorkspaceRetries: (threadId: ThreadId) => Effect.Effect<void>;
+    /** True until a setup's script ends, which can be long after its agent started. */
+    readonly isAnyRunning: Effect.Effect<boolean>;
     readonly get: (threadId: ThreadId) => Effect.Effect<WorktreeSetupSnapshot | null>;
     readonly stream: (
       input: WorktreeSetupSubscribeInput,
@@ -329,6 +331,10 @@ export const make = Effect.gen(function* () {
   const get: WorktreeSetupTracker["Service"]["get"] = (threadId) =>
     Ref.get(setups).pipe(Effect.map((current) => current.get(threadId)?.snapshot ?? null));
 
+  const isAnyRunning = Effect.map(Ref.get(setups), (current) =>
+    [...current.values()].some(({ snapshot }) => snapshot.phase === "running"),
+  );
+
   const holdWorkspace = (threadId: ThreadId) =>
     Effect.sync(() => {
       workspaceFailures.delete(threadId);
@@ -452,6 +458,7 @@ export const make = Effect.gen(function* () {
     workspaceFailure,
     trackWorkspaceRetry,
     stopWorkspaceRetries,
+    isAnyRunning,
     get,
     stream,
   });

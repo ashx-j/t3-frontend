@@ -132,7 +132,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
 
   const recentProjects = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
     sortScopedProjectsForSidebar(
-      projects.filter((project) => project.isScratch !== true),
+      projects.filter((project) => project.isScratch !== true && project.threadMachine !== true),
       threads,
       "updated_at",
     );

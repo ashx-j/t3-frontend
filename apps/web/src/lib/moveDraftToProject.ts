@@ -1,4 +1,5 @@
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
+import { isToolCheck } from "@t3tools/client-runtime/boat/tool-check";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -6,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
+import { isCloudProject, putToolCheckInCloud } from "../boat/pickCloud";
 import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
@@ -66,5 +68,13 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     );
   }
   seedDraftModelSelection(draftId, projectRef);
+  // It says nothing useful about the user's own machine.
+  if (
+    session.cloud?.host.environmentId === project.environmentId &&
+    isToolCheck(draft?.prompt ?? "") &&
+    isCloudProject(project)
+  ) {
+    putToolCheckInCloud(draftId, projectRef);
+  }
   return true;
 }

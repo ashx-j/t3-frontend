@@ -1,3 +1,4 @@
+import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
@@ -342,7 +343,8 @@ const selectLegacyModelPreferences = (settings: ClientSettings) => ({
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 
 const modelPreferencesMigrationTargetsAtom = Atom.make((get) =>
-  [...get(environmentCatalog.catalogValueAtom).entries.keys()].flatMap((environmentId) => {
+  [...get(environmentCatalog.catalogValueAtom).entries].flatMap(([environmentId, entry]) => {
+    if (isThreadMachine(entry)) return [];
     const generation = Option.match(
       AsyncResult.value(get(environmentCatalog.stateAtom(environmentId))),
       {

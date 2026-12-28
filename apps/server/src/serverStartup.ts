@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import packageJson from "../package.json" with { type: "json" };
+import * as ThreadVm from "./boat/ThreadVm.ts";
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import * as ServerConfig from "./config.ts";
 import { fixPath } from "./os-jank.ts";
@@ -39,6 +40,7 @@ const layerServer = Layer.unwrap(
       { concurrency: 2 },
     );
     return layerApplication.pipe(
+      Layer.provide(ThreadVm.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
       Layer.provide(Layer.succeed(ServerOwnership.ServerOwnership, ownership)),
     );

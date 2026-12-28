@@ -585,12 +585,8 @@ export function ProviderInstanceDetail({
       </div>
 
       <CollapsiblePanel>
-        <div
-          className={cn(
-            "border-t border-border/50 [&_[data-slot=settings-row]]:rounded-none",
-            DIVIDED_ROWS_CLASSNAME,
-          )}
-        >
+        {/* Every row draws its own top line, because the first ones can be hidden. */}
+        <div className="*:border-t *:border-border/50 [&_[data-slot=settings-row]]:rounded-none">
           <div className="space-y-3 p-3 empty:hidden sm:px-4">
             {projectOverride ? (
               <p className="text-xs text-muted-foreground">

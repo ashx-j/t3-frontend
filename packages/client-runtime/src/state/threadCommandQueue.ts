@@ -20,7 +20,13 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import { settleThread, snoozeThread, withCommandDispatch } from "../operations/commands.ts";
+import {
+  settleThread,
+  snoozeThread,
+  unsettleThread,
+  unsnoozeThread,
+  withCommandDispatch,
+} from "../operations/commands.ts";
 import type {
   PendingThreadTriage,
   PendingThreadTriages,
@@ -31,8 +37,10 @@ import * as EnvironmentShells from "./environmentShells.ts";
 import { type ShellCommandDispatch, shellCommandHistoryInvalidated } from "./environmentShells.ts";
 import {
   applyQueuedTriages,
+  type AwayThread,
   type CANCELLED_ON_DEVICE,
   makeThreadTriageOutbox,
+  triageUpdate,
 } from "./threadTriageOutbox.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 
@@ -121,13 +129,19 @@ export class ThreadCommandQueue extends Context.Service<
       thread: ScopedThreadRef,
       action: PendingThreadTriage["action"],
       send: Effect.Effect<A, E, R>,
+      away?: AwayThread,
     ) => Effect.Effect<A | { readonly sequence: number }, E | ThreadTriageOutboxStorageError, R>;
     /** Undoes a settle or snooze; one still on the device is dropped without asking the server. */
     readonly cancelQueued: <A extends { readonly sequence: number }, E, R>(
       thread: ScopedThreadRef,
-      cancels: PendingThreadTriage["action"]["type"],
+      cancels: "settle" | "snooze",
       send: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A | typeof CANCELLED_ON_DEVICE, E | ThreadTriageOutboxStorageError, R>;
+      away?: AwayThread,
+    ) => Effect.Effect<
+      A | typeof CANCELLED_ON_DEVICE | { readonly sequence: number },
+      E | ThreadTriageOutboxStorageError,
+      R
+    >;
     /** The environment's changes kept on the device, then each change. */
     readonly queued: (environmentId: EnvironmentId) => Stream.Stream<PendingThreadTriages>;
     /** The environment's updates its shell may not reflect yet, then each change. */
@@ -140,6 +154,22 @@ export class ThreadCommandQueue extends Context.Service<
     ) => Stream.Stream<Option.Option<OrchestrationV2ShellSnapshot>>;
   }
 >()("@t3tools/client-runtime/state/threadCommandQueue") {}
+
+const triageOperation = (
+  action: PendingThreadTriage["action"],
+  target: Pick<PendingThreadTriage, "threadId" | "commandId">,
+) => {
+  switch (action.type) {
+    case "settle":
+      return settleThread(target);
+    case "snooze":
+      return snoozeThread({ ...target, snoozedUntil: action.snoozedUntil });
+    case "unsettle":
+      return unsettleThread({ ...target, reason: "user" });
+    case "unsnooze":
+      return unsnoozeThread({ ...target, reason: "user" });
+  }
+};
 
 const make = Effect.gen(function* () {
   const shells = yield* EnvironmentShells.EnvironmentShells;
@@ -268,19 +298,16 @@ const make = Effect.gen(function* () {
     runInLane: serial,
     send: ({ environmentId, threadId, commandId, action }) => {
       const thread = { environmentId, threadId };
-      const [update, operation] =
-        action.type === "settle"
-          ? [ThreadShellUpdates.settle, settleThread({ threadId, commandId })]
-          : [
-              ThreadShellUpdates.snooze(action),
-              snoozeThread({ threadId, commandId, snoozedUntil: action.snoozedUntil }),
-            ];
       return optimistic(
         thread,
-        update,
+        triageUpdate(action),
         registry.run(
           environmentId,
-          Effect.provideService(operation, SecureRandom.SecureRandom, random),
+          Effect.provideService(
+            triageOperation(action, { threadId, commandId }),
+            SecureRandom.SecureRandom,
+            random,
+          ),
         ),
       );
     },

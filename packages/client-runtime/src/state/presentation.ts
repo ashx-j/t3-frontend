@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isThreadMachine } from "../boat/threadMachines.ts";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
 import {
@@ -82,7 +83,8 @@ function sameConnection(
     left.phase === right.phase &&
     left.error === right.error &&
     left.traceId === right.traceId &&
-    left.signInMissing === right.signInMissing
+    left.signInMissing === right.signInMissing &&
+    left.sleep === right.sleep
   );
 }
 
@@ -139,7 +141,10 @@ export function createEnvironmentPresentationAtoms<E>(input: {
           ? { phase: "unsupported", error: entry.unsupportedReason, traceId: null }
           : state === AVAILABLE_CONNECTION_STATE && entry.enabled
             ? { phase: "connecting", error: null, traceId: null }
-            : presentConnectionState(state);
+            : {
+                ...presentConnectionState(state),
+                ...(state.sleep === undefined ? {} : { sleep: state.sleep }),
+              };
       const next = {
         entry,
         connection:
@@ -399,9 +404,11 @@ export function createEnvironmentSummaryAtoms(input: {
         (environmentId) =>
           [
             environmentId,
-            resolveEnvironmentMachineKind(
-              get(input.presentationAtom(environmentId))?.serverConfig ?? null,
-            ),
+            isThreadMachine(get(input.catalogValueAtom).entries.get(environmentId))
+              ? ("cloud" as const)
+              : resolveEnvironmentMachineKind(
+                  get(input.presentationAtom(environmentId))?.serverConfig ?? null,
+                ),
           ] as const,
       ),
     );
