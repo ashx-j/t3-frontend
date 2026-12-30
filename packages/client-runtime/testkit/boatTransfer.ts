@@ -112,7 +112,7 @@ export const plainFiles = {
 
 type Git<E, R> = (cwd: string, ...args: string[]) => Effect.Effect<string, E, R>;
 
-export const writeTransferFiles = Effect.fn("boat.writeTransferFiles")(function* (
+const writeTransferFiles = Effect.fn("boat.writeTransferFiles")(function* (
   cwd: string,
   files: Record<string, string>,
 ) {
