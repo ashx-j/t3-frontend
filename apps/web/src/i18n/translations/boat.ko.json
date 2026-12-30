@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "other": ["변경 사항 ", ["changes"], "개 제외"] }]],
   "7bb787cc854569f1": ["변경 사항 ", ["changes", "plural", { "other": [["changes"]] }], "개, 커밋 ", ["commits", "plural", { "other": [["commits"]] }], "개 포함"],
   "c742c0e358fc8512": ["커밋 ", ["commits", "plural", { "other": [["commits"]] }], "개 포함, 변경 사항 ", ["changes", "plural", { "other": [["changes"]] }], "개 제외"],
+  "9c0b7d0c1537db77": "이 스레드의 폴더",
   "a9b361c367b264db": ["다음 폴더의 Git 기록은 내 컴퓨터에 남습니다: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "other": ["Git LFS 파일 ", ["files"], "개의 내용은 여기에 남습니다"] }]],
   "c4dbb6883ec24931": "다른 스레드",

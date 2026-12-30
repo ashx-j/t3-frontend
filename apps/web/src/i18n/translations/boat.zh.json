@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "other": ["不含 ", ["changes"], " 项更改"] }]],
   "7bb787cc854569f1": ["含 ", ["changes", "plural", { "other": [["changes"]] }], " 项更改、", ["commits", "plural", { "other": [["commits"]] }], " 个提交"],
   "c742c0e358fc8512": ["含 ", ["commits", "plural", { "other": [["commits"]] }], " 个提交，不含 ", ["changes", "plural", { "other": [["changes"]] }], " 项更改"],
+  "9c0b7d0c1537db77": "此会话的文件夹",
   "a9b361c367b264db": ["以下文件夹的 Git 历史记录将保留在你的设备上：", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "other": [["files"], " 个 Git LFS 文件的内容留在本机"] }]],
   "c4dbb6883ec24931": "其他会话",

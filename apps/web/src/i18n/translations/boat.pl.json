@@ -17,6 +17,7 @@
     ", bez ",
     ["changes", "plural", { "few": [["changes"], " zmian"], "many": [["changes"], " zmian"], "one": [["changes"], " zmiany"], "other": [["changes"], " zmian"] }]
   ],
+  "9c0b7d0c1537db77": "Folder tego wątku",
   "a9b361c367b264db": ["Historia Git tych folderów pozostaje na Twoim komputerze: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "few": ["Zawartość ", ["files"], " plików Git LFS zostaje tutaj"], "many": ["Zawartość ", ["files"], " plików Git LFS zostaje tutaj"], "one": ["Zawartość ", ["files"], " pliku Git LFS zostaje tutaj"], "other": ["Zawartość ", ["files"], " plików Git LFS zostaje tutaj"] }]],
   "c4dbb6883ec24931": "Inne wątki",

@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Sans ", ["changes"], " modification"], "other": ["Sans ", ["changes"], " modifications"] }]],
   "7bb787cc854569f1": ["Avec ", ["changes", "plural", { "one": [["changes"], " modification"], "other": [["changes"], " modifications"] }], ", ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }]],
   "c742c0e358fc8512": ["Avec ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }], ", sans ", ["changes", "plural", { "one": [["changes"], " modification"], "other": [["changes"], " modifications"] }]],
+  "9c0b7d0c1537db77": "Dossier de ce fil",
   "a9b361c367b264db": ["L’historique Git de ces dossiers reste sur votre machine : ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["Le contenu de ", ["files"], " fichier Git LFS reste ici"], "other": ["Le contenu de ", ["files"], " fichiers Git LFS reste ici"] }]],
   "c4dbb6883ec24931": "D’autres fils",

@@ -605,6 +605,13 @@ it.live("publishes the folder with safe links and reports paths that cannot come
     assert.equal(yield* fs.readFileString(home + "/result/sub/note"), "cloud\r\n");
     assert.deepEqual((yield* fs.readDirectory(home + "/result")).toSorted(), [".gitignore", "sub"]);
     yield* git(vm, "init", "-q");
+    assert.deepEqual((yield* summary).work.folderRepositories, []);
+    yield* git(vm, "commit", "--allow-empty", "-qm", "first");
+    assert.deepEqual((yield* summary).work.folderRepositories, ["."]);
+    yield* git(vm, "update-ref", startRef(input.threadId), "HEAD");
+    assert.deepEqual((yield* summary).work.folderRepositories, []);
+    yield* git(vm, "commit", "--allow-empty", "-qm", "on the VM");
+    assert.deepEqual((yield* summary).work.folderRepositories, ["."]);
     yield* write(vm, { ".git/info/exclude": "private", private: "excluded" });
     assert.equal((yield* summary).work.fingerprint, before.fingerprint);
     yield* write(vm, { "sub/note": "newer\r\n" });

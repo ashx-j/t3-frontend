@@ -188,7 +188,9 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
   if (branch && isComplete && "folder" in branch) {
     label = gt`Downloaded to ${{ place: branch.place }}`;
   } else if (noProject && amount === null) {
-    label = gt`T3 Code cannot tell what is only on the cloud machine.`;
+    label =
+      (work && folderHistoryText(work, m)) ??
+      gt`T3 Code cannot tell what is only on the cloud machine.`;
   } else if (action === "lost") {
     label =
       amount === null

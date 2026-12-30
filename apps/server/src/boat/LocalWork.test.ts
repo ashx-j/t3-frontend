@@ -631,10 +631,13 @@ it.effect("counts and packs only the thread folder, even after git init or remov
     assert.equal(yield* names(), ".gitattributes\nmixed.txt\nsub/notes.txt");
     assert.isFalse(yield* fs.exists(folder + "/.git"));
     yield* git(folder, "init", "-q");
+    assert.isUndefined((yield* count).folderRepositories);
     yield* write(folder, plainRepoFiles);
     yield* git(folder, "add", ".env");
     yield* git(folder, "commit", "-qm", "private");
     const before = yield* look(folder);
+    assert.deepEqual((yield* count).folderRepositories, ["."]);
+    assert.deepEqual((yield* pack).sent.folderRepositories, ["."]);
     assert.equal(yield* names(), ".gitattributes\nmixed.txt\nsub/notes.txt");
     assert.deepEqual(yield* look(folder), before);
     const changed = yield* (yield* ProcessRunner.ProcessRunner).run({

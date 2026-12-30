@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Sem ", ["changes"], " alteração"], "other": ["Sem ", ["changes"], " alterações"] }]],
   "7bb787cc854569f1": ["Com ", ["changes", "plural", { "one": [["changes"], " alteração"], "other": [["changes"], " alterações"] }], ", ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }]],
   "c742c0e358fc8512": ["Com ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }], ", sem ", ["changes", "plural", { "one": [["changes"], " alteração"], "other": [["changes"], " alterações"] }]],
+  "9c0b7d0c1537db77": "Pasta desta conversa",
   "a9b361c367b264db": ["O histórico do Git destas pastas fica na sua máquina: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["O conteúdo de ", ["files"], " arquivo do Git LFS fica aqui"], "other": ["O conteúdo de ", ["files"], " arquivos do Git LFS fica aqui"] }]],
   "c4dbb6883ec24931": "Outras threads",

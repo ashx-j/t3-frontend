@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Sin ", ["changes"], " cambio"], "other": ["Sin ", ["changes"], " cambios"] }]],
   "7bb787cc854569f1": ["Con ", ["changes", "plural", { "one": [["changes"], " cambio"], "other": [["changes"], " cambios"] }], ", ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }]],
   "c742c0e358fc8512": ["Con ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }], ", sin ", ["changes", "plural", { "one": [["changes"], " cambio"], "other": [["changes"], " cambios"] }]],
+  "9c0b7d0c1537db77": "Carpeta de este hilo",
   "a9b361c367b264db": ["El historial de Git de estas carpetas se queda en tu equipo: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["El contenido de ", ["files"], " archivo de Git LFS se queda aquí"], "other": ["El contenido de ", ["files"], " archivos de Git LFS se queda aquí"] }]],
   "c4dbb6883ec24931": "Otros hilos",

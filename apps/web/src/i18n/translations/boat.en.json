@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Without ", ["changes"], " change"], "other": ["Without ", ["changes"], " changes"] }]],
   "7bb787cc854569f1": ["With ", ["changes", "plural", { "one": [["changes"], " change"], "other": [["changes"], " changes"] }], ", ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }]],
   "c742c0e358fc8512": ["With ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }], ", without ", ["changes", "plural", { "one": [["changes"], " change"], "other": [["changes"], " changes"] }]],
+  "9c0b7d0c1537db77": "This thread’s folder",
   "a9b361c367b264db": ["Git history stays on your machine for these folders: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["The contents of ", ["files"], " Git LFS file stay here"], "other": ["The contents of ", ["files"], " Git LFS files stay here"] }]],
   "c4dbb6883ec24931": "Other threads",

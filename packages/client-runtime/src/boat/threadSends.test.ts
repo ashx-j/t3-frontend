@@ -40,6 +40,7 @@ import {
   fileSources,
   needsGitHubAccess,
   retryCloudSend,
+  threadSendProgressText,
   createSentThreadAtoms,
   createThreadSendAtoms,
 } from "./threadSends.ts";
@@ -242,6 +243,19 @@ const standIn = [{ id: threadId, standsIn: true }];
 const real = [{ id: threadId, standsIn: false }];
 
 describe("a thread that its machine still sends", () => {
+  it("shows bytes from the starter once its files start arriving", () => {
+    const waiting = send({ phase: "waiting", vm: "starting" });
+    const progress = (transfer: NonNullable<BoatThreadSend["transfer"]>) =>
+      threadSendProgressText({ ...waiting, transfer }, "Laptop");
+    const start = { tryId: "try", phase: "waiting", bytes: 0 } as const;
+    expect(progress(start)).toBe("Starting Cloud");
+    expect(progress({ ...start, from: hostId })).toBe("Preparing files on Laptop");
+    expect(progress({ ...start, phase: "receiving", bytes: 512 })).toBe(
+      "Sending files from Laptop · 512 bytes",
+    );
+    expect(progress({ ...start, phase: "arrived", bytes: 512 })).toBe("Starting Cloud");
+  });
+
   it("keeps the source separate from the sender even before pairing and after a copy replaces the send", () => {
     const { atoms, registry, sends, set } = setUp();
     const projectEnvironmentId = EnvironmentId.make("source");

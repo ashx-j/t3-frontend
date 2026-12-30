@@ -37,9 +37,11 @@ export type LocalWorkStart = typeof LocalWorkStart.Type;
 export const uncommittedRef = (threadId: ThreadId) =>
   `refs/t3code/boat/uncommitted/${Buffer.from(threadId).toString("hex")}`;
 
+export const START_REFS = "refs/t3code/boat/start";
+
 /** Where the thread started, if GitHub lacked something of that. All below it is the user's own. */
 export const startRef = (threadId: ThreadId) =>
-  `refs/t3code/boat/start/${Buffer.from(threadId).toString("hex")}`;
+  `${START_REFS}/${Buffer.from(threadId).toString("hex")}`;
 
 const LOCK_RETRY = { schedule: Schedule.spaced("200 millis"), times: 10 };
 

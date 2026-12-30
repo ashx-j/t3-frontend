@@ -16,7 +16,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts"
 import { thrownErrorMessage } from "../errors/index.ts";
 import type { EnvironmentProject } from "../state/shell.ts";
 import type { MachineSleep } from "../connection/model.ts";
-import { sentFolderText } from "./localWork.ts";
+import { folderRepositoryNames, sentFolderText } from "./localWork.ts";
 import { isCheckoutOf } from "./cloudDraft.ts";
 import type { CloudThreadCopy, OpenThreadCopy } from "./threadCopies.ts";
 import { threadVmErrorText } from "./threadSends.ts";
@@ -84,11 +84,9 @@ export function retentionText(source: ThreadWorkSource | null, resolve: M = mSou
 }
 
 export function folderHistoryText(work: BoatThreadWork, resolve: M = mSource) {
-  const paths = work.folderRepositories;
-  return paths?.length
-    ? resolve(
-        msg`Git history stays on the cloud machine for these folders: ${{ paths: paths.join(", ") }}`,
-      )
+  const paths = folderRepositoryNames(work.folderRepositories, resolve);
+  return paths
+    ? resolve(msg`Git history stays on the cloud machine for these folders: ${{ paths }}`)
     : null;
 }
 
@@ -113,7 +111,12 @@ export function threadWorkAction(
 ): ThreadWorkAction | null {
   const action = typeof canFetch === "object" ? resultMode(canFetch) : "branch";
   if (work === null) return canFetch ? action : null;
-  if (work.state === "none" && namedLeftOut(work).length === 0 && !hasIgnoredFolderFiles(work))
+  if (
+    work.state === "none" &&
+    !work.folderRepositories?.length &&
+    namedLeftOut(work).length === 0 &&
+    !hasIgnoredFolderFiles(work)
+  )
     return null;
   if (source === "files" || source === "empty")
     return disk !== "kept" ? "lost" : canFetch ? action : "wake";

@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Ohne ", ["changes"], " Änderung"], "other": ["Ohne ", ["changes"], " Änderungen"] }]],
   "7bb787cc854569f1": ["Mit ", ["changes", "plural", { "one": [["changes"], " Änderung"], "other": [["changes"], " Änderungen"] }], ", ", ["commits", "plural", { "one": [["commits"], " Commit"], "other": [["commits"], " Commits"] }]],
   "c742c0e358fc8512": ["Mit ", ["commits", "plural", { "one": [["commits"], " Commit"], "other": [["commits"], " Commits"] }], ", ohne ", ["changes", "plural", { "one": [["changes"], " Änderung"], "other": [["changes"], " Änderungen"] }]],
+  "9c0b7d0c1537db77": "Ordner dieses Threads",
   "a9b361c367b264db": ["Der Git-Verlauf dieser Ordner bleibt auf deinem Rechner: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["Der Inhalt von ", ["files"], " Git-LFS-Datei bleibt hier"], "other": ["Die Inhalte von ", ["files"], " Git-LFS-Dateien bleiben hier"] }]],
   "c4dbb6883ec24931": "Andere Threads",

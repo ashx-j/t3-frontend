@@ -194,12 +194,16 @@ export function localWorkText(
       );
 }
 
+export function folderRepositoryNames(paths: ReadonlyArray<string> | undefined, resolve: M) {
+  return paths
+    ?.map((path) => (path === "." ? resolve(msg("This thread’s folder")) : path))
+    .join(", ");
+}
+
 export function localFolderHistoryText(work: BoatLocalWork, resolve: M = mSource) {
-  const paths = work.folderRepositories;
-  return paths?.length
-    ? resolve(
-        msg`Git history stays on your machine for these folders: ${{ paths: paths.join(", ") }}`,
-      )
+  const paths = folderRepositoryNames(work.folderRepositories, resolve);
+  return paths
+    ? resolve(msg`Git history stays on your machine for these folders: ${{ paths }}`)
     : null;
 }
 

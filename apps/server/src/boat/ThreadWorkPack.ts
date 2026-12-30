@@ -9,6 +9,7 @@ import {
   plainFolderAttributes,
   plainFolderCheck,
   plainFolderExcluded,
+  plainFolderHistory,
   plainFolderList,
 } from "@t3tools/shared/boat/transferScripts";
 import * as Effect from "effect/Effect";
@@ -21,7 +22,7 @@ import * as Stream from "effect/Stream";
 
 import * as CheckoutWork from "./CheckoutWork.ts";
 import type { ThreadCopyFile, ThreadCopyWork } from "./ThreadCopyFormat.ts";
-import { startRef, uncommittedRef } from "./ThreadVmLocalWork.ts";
+import { START_REFS, startRef, uncommittedRef } from "./ThreadVmLocalWork.ts";
 
 /** The user's machine takes no larger one, see `BoatThreadCopies.ts`. */
 export const MAX_WORK_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
@@ -676,13 +677,25 @@ const makeWith = Effect.fnUntraced(function* (
           ]
         : [],
     );
+    // A plain project's initial snapshot belongs to Boat, even in a linked worktree.
+    const rootHistory =
+      rootGit === ".git" &&
+      (yield* find(
+        cwd,
+        ["--git-dir=.git", ...plainFolderHistory, "--not", `--glob=${START_REFS}`],
+        {
+          env: { GIT_NO_LAZY_FETCH: "1" },
+        },
+      ));
+    const folderRepositories = repositories.slice(1);
+    if (rootHistory) folderRepositories.unshift(".");
     const work = {
       ...NOTHING,
       state: "none" as const,
       fingerprint,
       problem: null,
       changedFiles: files.length,
-      folderRepositories: first(repositories.slice(1)),
+      folderRepositories: first(folderRepositories),
       leftOut,
     };
     if (!result || files.length === 0) return { work, file: null };

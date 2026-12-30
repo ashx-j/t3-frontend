@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "one": ["Utan ", ["changes"], " ändring"], "other": ["Utan ", ["changes"], " ändringar"] }]],
   "7bb787cc854569f1": ["Med ", ["changes", "plural", { "one": [["changes"], " ändring"], "other": [["changes"], " ändringar"] }], ", ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }]],
   "c742c0e358fc8512": ["Med ", ["commits", "plural", { "one": [["commits"], " commit"], "other": [["commits"], " commits"] }], ", utan ", ["changes", "plural", { "one": [["changes"], " ändring"], "other": [["changes"], " ändringar"] }]],
+  "9c0b7d0c1537db77": "Trådens mapp",
   "a9b361c367b264db": ["Git-historiken för dessa mappar stannar på din dator: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "one": ["Innehållet i ", ["files"], " Git LFS-fil stannar här"], "other": ["Innehållet i ", ["files"], " Git LFS-filer stannar här"] }]],
   "c4dbb6883ec24931": "Andra trådar",

@@ -526,6 +526,7 @@ export interface ChatComposerProps {
   environmentId: EnvironmentId;
   uploadEnvironmentId?: EnvironmentId;
   providerEnvironmentId: EnvironmentId;
+  isCloudDraft: boolean;
   canOperateThread: boolean;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
@@ -1374,7 +1375,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canManageProviders && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
-    draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
+    draftRuntimeModeLimitsInstance(
+      selectedProviderEntry?.instanceId,
+      multipleModelSelections,
+      props.isCloudDraft,
+    ),
     gitCwd,
   );
   const runtimeModeLimits = useProviderRuntimeModeLimits(runtimeModeLimitsFor);

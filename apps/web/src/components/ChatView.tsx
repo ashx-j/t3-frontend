@@ -4679,6 +4679,7 @@ export default function ChatView(props: ChatViewProps) {
                                 environmentId={environmentId}
                                 uploadEnvironmentId={composerEnvironmentId}
                                 providerEnvironmentId={composerEnvironmentId}
+                                isCloudDraft={cloudDraft.active}
                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                                 supportsAttachmentUploads={supportsAttachmentUploads}
                                 supportsQuestionAttachments={supportsQuestionAttachments}
@@ -4933,6 +4934,7 @@ export default function ChatView(props: ChatViewProps) {
                                             instanceId={draftRuntimeModeLimitsInstance(
                                               activeProviderStatus?.instanceId,
                                               multipleModelSelections,
+                                              cloudDraft.active,
                                             )}
                                             cwd={gitCwd}
                                             onRuntimeModeChange={handleRuntimeModeChangeStable}

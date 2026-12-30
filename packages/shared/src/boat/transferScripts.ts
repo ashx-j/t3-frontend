@@ -8,6 +8,8 @@ export const plainFolderList = [
   ...["node_modules/", ".ssh/", ".aws/", ".gnupg/", ".kube/"].map((name) => `--exclude=${name}`),
 ];
 export const plainFolderCheck = ["check-ignore", "--no-index", "-z", "--stdin"];
+// T3's checkpoints can exist even before the first commit.
+export const plainFolderHistory = ["rev-list", "-1", "--exclude=refs/t3/*", "--all"];
 export const plainFolderAttributes = "* -text -eol -filter -ident -working-tree-encoding";
 
 export const commonScript = String.raw`
@@ -259,7 +261,11 @@ folder_paths() {
       marker=./$dir$parent.git
       if [ -e "$marker" ] || [ -L "$marker" ]; then printf '%s\n' "$parent"; fi
     done <"$tmp/parents" >"$tmp/broken"
-    if [ -n "$dir" ]; then printf 'history=%s\n' "$dir" >>"$tmp/history"; fi
+    if [ -n "$dir" ]; then
+      printf 'history=%s\n' "$dir" >>"$tmp/history"
+    elif [ -e .git ] && [ -n "$(folder_git '${plainFolderHistory.join("' '")}')" ]; then
+      echo 'history=.' >>"$tmp/history"
+    fi
     LC_ALL=C prefix="$dir" awk -v tmp="$tmp" '
       BEGIN {prefix=ENVIRON["prefix"]}
       FILENAME==ARGV[1] {parent[$0]=1; next}

@@ -152,7 +152,9 @@ export function useSendProgress(entry: CloudThreadSend | null) {
     threadSends.deletedAtom,
     (ids) => entry !== null && ids.includes(entry.send.threadId),
   );
-  const machine = useEnvironmentLabel(entry?.send.transfer?.from ?? null);
+  const machine = useEnvironmentLabel(
+    entry?.send.transfer ? (entry.send.transfer.from ?? entry.hostId) : null,
+  );
   if (entry === null) return null;
   const { send, hostId } = entry;
   const { environmentId, threadId, state, transfer } = send;

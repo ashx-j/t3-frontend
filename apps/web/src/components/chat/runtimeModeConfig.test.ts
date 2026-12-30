@@ -45,6 +45,10 @@ describe("draftRuntimeModeLimitsInstance", () => {
     { label: "models that share one provider", selections: [claude, claude], expected: "claude" },
     { label: "models on different providers", selections: [claude, codex], expected: undefined },
   ])("checks the limits of the provider every thread uses: $label", ({ selections, expected }) => {
-    expect(draftRuntimeModeLimitsInstance("active", selections)).toBe(expected);
+    expect(draftRuntimeModeLimitsInstance("active", selections, false)).toBe(expected);
+  });
+
+  it("skips the local provider's folder limits for a Cloud draft", () => {
+    expect(draftRuntimeModeLimitsInstance("claude", null, true)).toBeUndefined();
   });
 });

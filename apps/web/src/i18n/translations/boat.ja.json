@@ -7,6 +7,7 @@
   "5634b3ec77efa738": [["changes", "plural", { "other": ["変更", ["changes"], "件を除く"] }]],
   "7bb787cc854569f1": ["変更", ["changes", "plural", { "other": [["changes"]] }], "件、コミット", ["commits", "plural", { "other": [["commits"]] }], "件を含む"],
   "c742c0e358fc8512": ["コミット", ["commits", "plural", { "other": [["commits"]] }], "件を含む（変更", ["changes", "plural", { "other": [["changes"]] }], "件を除く）"],
+  "9c0b7d0c1537db77": "このスレッドのフォルダー",
   "a9b361c367b264db": ["次のフォルダーの Git 履歴はお使いのマシンに残ります: ", ["paths"]],
   "dd93f378c2791015": [["files", "plural", { "other": ["Git LFS ファイル", ["files"], "件の内容はここに残ります"] }]],
   "c4dbb6883ec24931": "ほかのスレッド",
