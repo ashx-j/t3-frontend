@@ -1,3 +1,4 @@
+import type { CloudHandoff } from "@t3tools/client-runtime/boat/thread-move";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { createThreadHandoffEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -24,7 +25,9 @@ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(canMoveThreadsAtom(environmentId));
 }
 
-export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread");
+export const threadHandoffDialog = createThreadDialog<"cloud" | CloudHandoff>(
+  "thread-handoff:dialog-thread",
+);
 export const openThreadHandoffDialog = threadHandoffDialog.open;
 
 /** Failed moves this client closed, hidden until the environment clears them. */

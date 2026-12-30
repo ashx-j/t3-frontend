@@ -62,6 +62,7 @@ import { useCloudDraft } from "../boat/useCloudDraft";
 import { useCloudMachine } from "../boat/useCloudMachine";
 import { GoneThreadBar } from "../boat/GoneThreadBar";
 import { isThreadGoneAtom } from "../boat/threadSends";
+import { useCloudMoveBanner } from "../boat/CloudMove";
 import { useCloudSend } from "../boat/useCloudSend";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -866,7 +867,9 @@ export default function ChatView(props: ChatViewProps) {
     }
     return ids;
   })();
-  const settings = useEnvironmentSettings(cloudSend.configEnvironmentId);
+  const starterId = draftId ? draftThread?.cloud?.starterId : null;
+  const settings = useEnvironmentSettings(starterId ?? cloudSend.configEnvironmentId);
+  const sourceSettings = useEnvironmentSettings(environmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
@@ -1078,19 +1081,25 @@ export default function ChatView(props: ChatViewProps) {
       });
     }
   }
-  const draftDefaultModelSelection = draftThread
-    ? resolveProjectSettings(
-        settings,
-        fallbackDraftProject?.id ?? null,
-        fallbackDraftProject ?? undefined,
-      ).settings.defaultModelSelection
-    : null;
+  const remoteStarter = starterId != null && starterId !== environmentId;
+  const draftDefaultModelSelection =
+    draftThread && !remoteStarter
+      ? resolveProjectSettings(
+          settings,
+          fallbackDraftProject?.id ?? null,
+          fallbackDraftProject ?? undefined,
+        ).settings.defaultModelSelection
+      : null;
   const draftProviders = draftThread
-    ? (providersByEnvironment.get(draftThread.environmentId) ?? EMPTY_PROVIDERS)
+    ? (providersByEnvironment.get(starterId ?? draftThread.environmentId) ?? EMPTY_PROVIDERS)
     : EMPTY_PROVIDERS;
   const draftResolvedDefaultSelection = draftThread
     ? (draftDefaultModelSelection ??
-      resolveProjectDefaultProviderModelSelection(draftProviders, settings, draftThread.projectId))
+      resolveProjectDefaultProviderModelSelection(
+        draftProviders,
+        settings,
+        remoteStarter ? null : draftThread.projectId,
+      ))
     : null;
   const draftFallbackResetDeadlines = (() => {
     if (!draftThread || !draftResolvedDefaultSelection || !settings.fallbackModelSelection) {
@@ -1445,10 +1454,12 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const activeProjectSettings = resolveProjectSettings(
     settings,
-    activeProject?.id ?? null,
-    activeProject ?? undefined,
+    remoteStarter ? null : (activeProject?.id ?? null),
+    remoteStarter ? undefined : (activeProject ?? undefined),
   );
-  const activeProjectScripts = activeProject ? resolveProjectScripts(settings, activeProject) : [];
+  const activeProjectScripts = activeProject
+    ? resolveProjectScripts(sourceSettings, activeProject)
+    : [];
   const { projectCloneBannerItem, projectCloneSendBlockReason } =
     useProjectCloneBanner(activeProjectRef);
   const activeProjectDefaultModelSelection =
@@ -1538,12 +1549,10 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch && draftId !== null,
   );
-  const { machines, host: cloudHost } = useCloudMachine({
+  const machines = useCloudMachine({
     machines: logicalProjectEnvironments,
     environmentId,
     project: activeProject,
-    isScratch: activeProjectIsScratch,
-    draftId,
     draft: draftThread,
   });
   const hasMultipleEnvironments = machines.length > 1;
@@ -1571,8 +1580,8 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
-    ?.environmentId;
+  const providerEnvironmentId =
+    starterId ?? (activeThread ? activeEnvironment : primaryEnvironment)?.environmentId;
   const gitCwd = activeProject
     ? projectScriptCwd({
         project: { cwd: activeProject.workspaceRoot },
@@ -1615,13 +1624,15 @@ export default function ChatView(props: ChatViewProps) {
   const modelPickerLockedProvider = supportsProviderSwitchingViaHandoff ? null : lockedProvider;
   const pullRequestsCapabilityKnown = serverConfig !== null;
   const supportsPullRequests = serverConfig !== null;
-  const attachmentEnvironmentConfig = environmentById.get(environmentId)?.serverConfig ?? null;
+  const uploadEnvironmentId = starterId ?? environmentId;
+  const attachmentEnvironmentConfig =
+    environmentById.get(uploadEnvironmentId)?.serverConfig ?? null;
   const attachmentUploadsCapabilityKnown = attachmentEnvironmentConfig !== null;
   const supportsQuestionAttachments = attachmentEnvironmentConfig !== null;
   const supportsAttachmentUploads = attachmentEnvironmentConfig !== null;
   const { maxFileAttachmentBytes, indirectRoute } = environmentFileUploadLimit(
     attachmentEnvironmentConfig,
-    Option.getOrNull(usePreparedConnection(environmentId)),
+    Option.getOrNull(usePreparedConnection(uploadEnvironmentId)),
   );
   const hasSecuredKeys = useComposerDraftStore(
     (store) =>
@@ -1697,7 +1708,7 @@ export default function ChatView(props: ChatViewProps) {
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
     settings,
-    activeProject?.id ?? null,
+    remoteStarter ? null : (activeProject?.id ?? null),
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
   const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
@@ -2262,6 +2273,7 @@ export default function ChatView(props: ChatViewProps) {
     autoEnvironmentLabel,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
+    cancelPendingEnvironmentChange,
     onEnvironmentChangeStable: onMachineChangeStable,
   } = useDraftEnvironmentRouting({
     draftId,
@@ -2285,7 +2297,8 @@ export default function ChatView(props: ChatViewProps) {
   const cloudDraft = useCloudDraft({
     draftId,
     draft: draftThread,
-    host: cloudHost,
+    activeProviderInstanceId,
+    cancelPendingEnvironmentChange,
     machines,
     hasSecuredKey: hasSecuredKeys,
     providers: providerStatuses,
@@ -3275,8 +3288,11 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const cloudMoveBannerItem = useCloudMoveBanner(routeThreadRef);
   const composerBannerItems = (() => {
-    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
+    const handoffItems = [threadHandoffBannerItem, cloudMoveBannerItem].filter(
+      (item) => item !== null,
+    );
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3337,7 +3353,10 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
-    const cloudBanner = cloudDraft.bannerItem ?? cloudSend.bannerItem;
+    const cloudBanner =
+      cloudDraft.bannerItem?.id === "cloud-setup"
+        ? null
+        : (cloudDraft.bannerItem ?? cloudSend.bannerItem);
     const heldSendItems = cloudBanner
       ? [cloudBanner]
       : composerSendHeld
@@ -4519,7 +4538,9 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  hideEmptyPlaceholder={
+                    isDraftHeroState || threadDetailLoading || cloudSend.isUnsent
+                  }
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -4595,6 +4616,11 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     <div className="relative">
+                      {cloudDraft.bannerItem?.id === "cloud-setup" ? (
+                        <div className="mb-2">
+                          <ComposerBannerStack items={[cloudDraft.bannerItem]} detached />
+                        </div>
+                      ) : null}
                       <ComposerSurface.Shell
                         contextRow={showComposerContextStrip || composerBar}
                         bar={composerBar}
@@ -4652,6 +4678,7 @@ export default function ChatView(props: ChatViewProps) {
                                 composerRef={composerRef}
                                 composerDraftTarget={composerDraftTarget}
                                 environmentId={environmentId}
+                                uploadEnvironmentId={uploadEnvironmentId}
                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                                 supportsAttachmentUploads={supportsAttachmentUploads}
                                 supportsQuestionAttachments={supportsQuestionAttachments}

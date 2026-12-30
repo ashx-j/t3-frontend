@@ -19,6 +19,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import * as ThreadVm from "../boat/ThreadVm.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -420,9 +421,13 @@ const make = Effect.gen(function* () {
         });
       }
       const workspaceRoot = yield* scratchProjectRoot(probedRoot);
-      const id = yield* random
-        .uuidV4()
-        .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
+      const vm = yield* ThreadVm.ThreadVm;
+      const id =
+        vm?.project.source === "empty"
+          ? vm.project.id
+          : yield* random
+              .uuidV4()
+              .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
       const bootstrapped = yield* projects
         .bootstrap({
           commandId: scratchProjectCommandId(id),

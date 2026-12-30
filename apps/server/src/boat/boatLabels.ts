@@ -28,6 +28,12 @@ export const BOAT_LABEL = {
   wakeAt: "t3.wake-at",
 } as const;
 
+/**
+ * Set through `T3_BOAT_LABELS` by servers under development, so that their threads stay out of the
+ * apps of everybody else with the same Boat account.
+ */
+export const INSTALL_LABEL = "t3boat";
+
 const LABEL_KEY = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,62}$/;
 
 export class BoatLabelsInvalidError extends Schema.TaggedError<BoatLabelsInvalidError>()(

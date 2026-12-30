@@ -64,21 +64,36 @@ export function createThreadCopyAtoms<E>(input: {
 
   const copiesAtom = Atom.make((get): CloudThreadCopies => {
     const previous = Option.getOrNull(get.self<CloudThreadCopies>()) ?? NO_COPIES;
-    const newest = new Map<
-      EnvironmentId,
-      { readonly copy: BoatThreadCopy; readonly hostIds: Array<EnvironmentId> }
-    >();
+    const kept = new Map<EnvironmentId, Array<CloudThreadCopy>>();
     for (const { hostId, copies } of get(keepersAtom)) {
       for (const copy of copies) {
-        const best = newest.get(copy.environmentId);
-        if (best?.copy.copyId === copy.copyId) best.hostIds.push(hostId);
-        else if (!best || Date.parse(copy.savedAt) > Date.parse(best.copy.savedAt)) {
-          newest.set(copy.environmentId, { copy, hostIds: [hostId] });
-        }
+        const entries = kept.get(copy.environmentId);
+        if (entries) entries.push({ hostId, copy });
+        else kept.set(copy.environmentId, [{ hostId, copy }]);
       }
     }
     const next = new Map<EnvironmentId, CloudThreadCopy>();
-    for (const [environmentId, { copy, hostIds }] of newest) {
+    for (const [environmentId, entries] of kept) {
+      const newest = entries.reduce((best, entry) =>
+        Date.parse(entry.copy.savedAt) > Date.parse(best.copy.savedAt) ? entry : best,
+      );
+      const same = entries.filter(({ copy }) => copy.copyId === newest.copy.copyId);
+      const hostIds = same.map(({ hostId }) => hostId);
+      // The first one asked Boat last, so it knows best whether the VM went on.
+      const { disk, freshness, unknownBecause } = same[0]!.copy;
+      const { work } = newest.copy;
+      // As on one machine, an earlier version counts as at home when the last one did not arrive.
+      const [earlier = null] = entries
+        .flatMap(({ copy }) => copy.work.savedAt ?? [])
+        .sort((a, b) => Date.parse(b) - Date.parse(a));
+      const savedAt = work.savedAt ?? earlier;
+      const copy = {
+        ...newest.copy,
+        disk,
+        freshness,
+        unknownBecause,
+        work: savedAt === work.savedAt ? work : { ...work, savedAt },
+      };
       const before = previous.get(environmentId);
       const connected = hostIds.filter((hostId) => get(isConnectedAtom(hostId)));
       const usable = connected.length > 0 ? connected : hostIds;
@@ -109,14 +124,21 @@ export function createThreadCopyAtoms<E>(input: {
     }),
   );
 
-  /** The connected machines that have a copy of this VM's thread, with what each of them has. */
+  /**
+   * The connected machines that have a copy of this VM's thread, with what each of them has. What the VM
+   * did since comes from the machine that asked Boat last.
+   */
   const keptByAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): ReadonlyArray<CloudThreadCopy> =>
-      get(keepersAtom).flatMap(({ copies, hostId }) => {
+    Atom.make((get): ReadonlyArray<CloudThreadCopy> => {
+      const newest = get(copiesAtom).get(environmentId)?.copy;
+      return get(keepersAtom).flatMap(({ copies, hostId }) => {
         const copy = copies.find((candidate) => candidate.environmentId === environmentId);
-        return copy !== undefined && get(isConnectedAtom(hostId)) ? [{ hostId, copy }] : [];
-      }),
-    ).pipe(Atom.withEquality(sameData)),
+        if (copy === undefined || !get(isConnectedAtom(hostId))) return [];
+        if (copy.copyId !== newest?.copyId) return [{ hostId, copy }];
+        const { disk, freshness, unknownBecause } = newest;
+        return [{ hostId, copy: { ...copy, disk, freshness, unknownBecause } }];
+      });
+    }).pipe(Atom.withEquality(sameData)),
   );
 
   return { copiesAtom, askedAtAtom, keptByAtom };
@@ -232,19 +254,26 @@ export const projectOfCopy = ({
   projectId,
   projectTitle,
   repository,
+  source,
   savedAt,
-}: BoatThreadCopy): OrchestrationProjectShell => ({
+}: Pick<
+  BoatThreadCopy,
+  "projectId" | "projectTitle" | "repository" | "source" | "savedAt"
+>): OrchestrationProjectShell => ({
   id: projectId,
-  title: projectTitle.trim() || repository,
-  workspaceRoot: repository,
-  repositoryIdentity: {
-    canonicalKey: `github.com/${repository.toLowerCase()}`,
-    locator: {
-      source: "git-remote",
-      remoteName: "origin",
-      remoteUrl: `https://github.com/${repository}.git`,
-    },
-  },
+  title: projectTitle.trim() || repository || projectId,
+  workspaceRoot: repository || projectId,
+  repositoryIdentity:
+    !repository || source === "empty" || source === "files"
+      ? null
+      : {
+          canonicalKey: `github.com/${repository.toLowerCase()}`,
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: `https://github.com/${repository}.git`,
+          },
+        },
   defaultModelSelection: null,
   scripts: [],
   createdAt: savedAt,

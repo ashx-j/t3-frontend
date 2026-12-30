@@ -183,14 +183,13 @@ import { isThreadGone, readCanChangeThread, readSupportsThreadActions } from "..
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readCloudThreadMenu } from "../boat/cloudThreadMenu";
+import { canContinueElsewhere, offersCloud, readCloudThreadMenu } from "../boat/cloudThreadMenu";
 import { deletesVm } from "../boat/deleteCloudThread";
 import { isOnThreadVm } from "../boat/threadSends";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
-import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import { openThreadHandoffDialog } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
   resolveActiveThreadRouteRef,
@@ -3493,9 +3492,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
-                canContinueElsewhere:
-                  threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreads(threadRef.environmentId),
+                canContinueElsewhere: canContinueElsewhere(thread),
+                offersCloud: offersCloud(thread),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.

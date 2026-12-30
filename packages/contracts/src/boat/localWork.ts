@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { GitRefName, NonNegativeInt, ProjectId } from "../baseSchemas.ts";
+import { EnvironmentId, GitRefName, NonNegativeInt, ProjectId, ThreadId } from "../baseSchemas.ts";
 
 /** How many paths each list of `BoatLocalWork` names. The likely secrets, such as `.env`, come first. */
 export const BOAT_LOCAL_WORK_MAX_PATHS = 20;
@@ -11,6 +11,7 @@ export const isLikelySecret = (path: string) => LIKELY_SECRET.test(path);
 
 export const BoatReadLocalWorkInput = Schema.Struct({
   projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
   /** The draft's base branch, or null for what the project's folder has checked out. */
   baseRef: Schema.NullOr(GitRefName),
 });
@@ -21,6 +22,8 @@ export type BoatReadLocalWorkInput = typeof BoatReadLocalWorkInput.Type;
  * Nothing for a base that is not a local branch, such as `origin/main`.
  */
 export const BoatLocalWork = Schema.Struct({
+  unborn: Schema.optionalKey(Schema.Boolean),
+  folder: Schema.optionalKey(Schema.Struct({ files: NonNegativeInt, bytes: NonNegativeInt })),
   commits: NonNegativeInt,
   /**
    * The folder that has the base checked out, whose files the rest is about. Null when none has, and
@@ -30,7 +33,7 @@ export const BoatLocalWork = Schema.Struct({
   /** For a send 0 also when it was asked to leave the uncommitted part. The same for untracked ones. */
   changedFiles: NonNegativeInt,
   untrackedFiles: NonNegativeInt,
-  /** The first of the untracked files, to show that one like `.env.local` goes along. */
+  /** The first of the untracked files, so the user can check what went along. */
   untrackedPaths: Schema.Array(Schema.String),
   /**
    * Files with an unresolved merge conflict. With any, a send that asks for the uncommitted part is
@@ -49,6 +52,7 @@ export const BoatLocalWork = Schema.Struct({
   githubBranch: Schema.NullOr(Schema.String),
   /** What the VM does not get. */
   leftBehind: Schema.Struct({
+    more: Schema.optionalKey(Schema.Boolean),
     /** Does not count an ignored folder or what is in it. */
     ignoredFiles: NonNegativeInt,
     ignoredPaths: Schema.Array(Schema.String),
@@ -66,10 +70,13 @@ export type BoatLocalWork = typeof BoatLocalWork.Type;
 export const BoatLocalWorkInput = Schema.Struct({
   /** Also takes changed and untracked files. Commits that GitHub lacks always go along. */
   includeUncommitted: Schema.Boolean,
+  transferFrom: Schema.optionalKey(EnvironmentId),
   /**
    * True when only an unfinished merge keeps the uncommitted part here. A discard gives it back, so
    * that the message takes that part along once the merge is done.
    */
   wantsUncommitted: Schema.optionalKey(Schema.Boolean),
+  /** GitHub has no such branch, so a failed transfer cannot go on from there. */
+  notOnGitHub: Schema.optionalKey(Schema.Boolean),
 });
 export type BoatLocalWorkInput = typeof BoatLocalWorkInput.Type;

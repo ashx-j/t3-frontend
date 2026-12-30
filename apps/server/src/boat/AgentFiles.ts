@@ -170,8 +170,8 @@ export class AgentFiles extends Context.Service<
       vm: VmToChange & {
         /** The one that the VM works with. */
         readonly projectId: ProjectId;
-        /** False if only the VM says that this is its project. It then gets nothing new. */
-        readonly isProjectConfirmed: boolean;
+        /** Only Boat's fork variables can confirm which settings the VM gets. */
+        readonly projectScope: "local" | "external" | "unconfirmed";
         /** With a sign-in that may change settings. Runs only if the VM needs a change. */
         readonly connect: Effect.Effect<
           VmClient,
@@ -513,16 +513,23 @@ const make = Effect.gen(function* () {
     {
       sandboxId,
       projectId,
-      isProjectConfirmed,
+      projectScope,
       connect,
     }: Parameters<AgentFiles["Service"]["handOverSettings"]>[0],
     from: "this" | "none",
   ) {
-    if (from === "this" && !isProjectConfirmed) return yield* new UnconfirmedProjectError();
+    if (from === "this" && projectScope === "unconfirmed") {
+      return yield* new UnconfirmedProjectError();
+    }
     const current = yield* readSettings;
     const homes = yield* findHomes(current);
     if (homes === null) return;
-    const wanted = from === "none" ? DEFAULT_SERVER_SETTINGS : current;
+    const wanted =
+      from === "none"
+        ? DEFAULT_SERVER_SETTINGS
+        : projectScope === "external"
+          ? { ...current, projectSettingsOverrides: {} }
+          : current;
     const sum =
       from === "none"
         ? null

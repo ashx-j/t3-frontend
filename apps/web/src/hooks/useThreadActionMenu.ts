@@ -37,13 +37,17 @@ import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
-import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import { openThreadHandoffDialog } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readCanChangeThread, readSupportsThreadActions } from "../state/threadWake";
-import { deletesVm, readCloudThreadMenu } from "../boat/cloudThreadMenu";
+import {
+  canContinueElsewhere,
+  deletesVm,
+  offersCloud,
+  readCloudThreadMenu,
+} from "../boat/cloudThreadMenu";
 import {
   readEnvironmentSupportsAutoSettleOptOut,
   readProjects,
@@ -176,8 +180,8 @@ export function useThreadActionMenu(input: {
         snoozePresets,
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
-        canContinueElsewhere:
-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+        canContinueElsewhere: canContinueElsewhere(thread),
+        offersCloud: offersCloud(thread),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },

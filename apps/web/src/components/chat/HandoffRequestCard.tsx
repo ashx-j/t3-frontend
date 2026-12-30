@@ -19,6 +19,7 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { useCloudHandoff } from "~/boat/CloudMove";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -67,11 +68,16 @@ function PendingHandoffRequest(props: {
   const m = useMessages();
   const { item } = props;
   const canMove = useAtomValue(canMoveThreadsAtom(props.environmentId));
+  const canAnswer = useAtomValue(
+    threadHandoffEnvironment.cancel.permissionAtom(props.environmentId),
+  );
   const targets = useEnvironmentQuery(
-    threadHandoffEnvironment.options({
-      environmentId: props.environmentId,
-      input: { threadId: item.threadId },
-    }),
+    canMove
+      ? threadHandoffEnvironment.options({
+          environmentId: props.environmentId,
+          input: { threadId: item.threadId },
+        })
+      : null,
   );
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
@@ -80,7 +86,7 @@ function PendingHandoffRequest(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const [picked, setPicked] = useState<EnvironmentId | null>(null);
+  const [picked, setPicked] = useState<EnvironmentId | "cloud" | null>(null);
   const [access, setAccess] = useState<AuthMcpClientAccess>(HANDOFF_LINK_DEFAULT_ACCESS);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +94,7 @@ function PendingHandoffRequest(props: {
   const inFlight = useRef(false);
   const options = targets.data?.options ?? [];
   // Machines this client is connected to and may link the thread's environment to itself.
-  const candidates = handoffLinkCandidates(useLinkableMachines(props.environmentId, true));
+  const candidates = handoffLinkCandidates(useLinkableMachines(props.environmentId, canMove));
   const mayLink = useEnvironmentsWithScope(candidates, AuthAccessWriteScope);
   // Linking is changed on this thread's machine too, which this session may not be allowed to.
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
@@ -99,7 +105,13 @@ function PendingHandoffRequest(props: {
       mayLink.has(machine.environmentId) &&
       !options.some((option) => option.environmentId === machine.environmentId),
   );
-  const wanted = picked ?? item.environmentId;
+  const cloud = useCloudHandoff(
+    props.environmentId,
+    item,
+    targets.isPending || options.length + linkable.length > 0,
+  );
+  const toCloud = cloud !== null && (picked === "cloud" || (picked === null && cloud.preferred));
+  const wanted = toCloud || picked === "cloud" ? undefined : (picked ?? item.environmentId);
   const toLink = linkable.find((machine) => machine.environmentId === wanted);
   const chosen = toLink === undefined ? handoffRequestTarget(options, wanted) : undefined;
   const target = toLink ?? chosen;
@@ -131,7 +143,7 @@ function PendingHandoffRequest(props: {
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
   };
-  const disabled = submitting || !canMove;
+  const disabled = submitting || !canAnswer;
 
   const move = (environmentId: EnvironmentId, projectId?: ProjectId) =>
     start({
@@ -202,27 +214,34 @@ function PendingHandoffRequest(props: {
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
         <p className="min-w-0 px-1 text-xs text-muted-foreground">
-          <T>
-            It moves with its conversation and its code, uncommitted changes included. This copy
-            becomes read-only.
-          </T>
+          {toCloud ? (
+            cloud.description
+          ) : (
+            <T>
+              It moves with its conversation and its code, uncommitted changes included. This copy
+              becomes read-only.
+            </T>
+          )}
         </p>
-        <Select
-          value={target?.environmentId ?? null}
-          disabled={disabled || (options.length === 0 && linkable.length === 0)}
+        <Select<typeof picked>
+          value={toCloud ? "cloud" : (target?.environmentId ?? null)}
+          disabled={disabled || (!cloud && options.length === 0 && linkable.length === 0)}
           onValueChange={(value) => {
             if (value) setPicked(value);
           }}
         >
           <SelectTrigger size="sm" aria-label={gt`Machine to continue on`}>
             <SelectValue>
-              {target?.label ??
-                (targets.data === null && targets.error === null
-                  ? gt`Asking linked machines…`
-                  : gt`Choose a machine`)}
+              {toCloud
+                ? cloud.label
+                : (target?.label ??
+                  (canMove && targets.data === null && targets.error === null
+                    ? gt`Asking linked machines…`
+                    : gt`Choose a machine`))}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
+            {cloud && <SelectItem value="cloud">{cloud.label}</SelectItem>}
             {options.map((option) => (
               <SelectItem
                 key={option.environmentId}
@@ -255,11 +274,11 @@ function PendingHandoffRequest(props: {
             {chosen?.reason ?? gt`No project is available on this machine.`}
           </p>
         ) : null}
-        {(error ?? targets.error) !== null ? (
+        {(error ?? (toCloud ? null : targets.error)) !== null ? (
           <p role="alert" className="px-1 text-xs text-destructive">
             {error ?? targets.error}
           </p>
-        ) : !canMove ? (
+        ) : !canAnswer ? (
           <p className="px-1 text-xs text-muted-foreground">
             <T>Only someone who can run agents on this machine can move it or decline.</T>
           </p>
@@ -269,11 +288,14 @@ function PendingHandoffRequest(props: {
             type="button"
             disabled={
               disabled ||
-              target === undefined ||
-              (needsProject && !project.projectId && !project.clone)
+              (!toCloud &&
+                (!canMove ||
+                  target === undefined ||
+                  (needsProject && !project.projectId && !project.clone)))
             }
             onClick={() => {
-              if (project.clone) project.clone(moveToTarget);
+              if (toCloud) cloud.open();
+              else if (project.clone) project.clone(moveToTarget);
               else moveToTarget(project.projectId ?? suggestedProject);
             }}
           >

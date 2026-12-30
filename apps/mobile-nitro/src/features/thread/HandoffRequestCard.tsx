@@ -119,6 +119,9 @@ function PendingHandoffRequest(props: {
   const m = useMessages();
   const { item } = props;
   const canMove = useCanMoveThreads(props.environmentId);
+  const canAnswer = useAtomValue(
+    threadHandoffEnvironment.cancel.permissionAtom(props.environmentId),
+  );
   const optionsAtom = threadHandoffEnvironment.options({
     environmentId: props.environmentId,
     input: { threadId: item.threadId },
@@ -284,7 +287,7 @@ function PendingHandoffRequest(props: {
       </View>
       {error !== null ? (
         <RequestError message={error} />
-      ) : !canMove ? (
+      ) : !canAnswer ? (
         <RequestNote>
           {m(msg("Only someone who can run agents on this machine can move it or decline."))}
         </RequestNote>
@@ -386,7 +389,7 @@ function PendingHandoffRequest(props: {
         label={m(msg("Not now"))}
         tone="text"
         fullWidth
-        disabled={busy !== null || !canMove}
+        disabled={busy !== null || !canAnswer}
         onPress={() =>
           void answer("decline", () =>
             runAtomCommand(

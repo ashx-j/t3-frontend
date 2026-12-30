@@ -21,6 +21,13 @@ import type { BoatVmSession } from "./BoatThreadVms.ts";
 
 export const CALL_TIMEOUT = "30 seconds";
 
+/** Whether the same call can work a little later, without the user doing something. */
+export const isPassing = (failure: BoatThreadSendFailure) =>
+  failure.reason === "no-answer" ||
+  failure.reason === "timed-out" ||
+  (failure.reason === "boat" &&
+    ["unreachable", "unexpected-answer", "limit-reached"].includes(failure.problem.reason));
+
 /** Has no cause, because the errors of these calls can hold the sign-in or an upload address. */
 export class ThreadDeliveryError extends Schema.TaggedError<ThreadDeliveryError>()(
   "ThreadDeliveryError",

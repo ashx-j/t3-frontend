@@ -1,4 +1,5 @@
 import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { BoatCheckoutSubdirectory } from "@t3tools/contracts/boat/threadVm";
 import { GitCommandError } from "@t3tools/contracts/git";
 import { SourceControlRepositoryError } from "@t3tools/contracts/sourceControl";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -16,6 +17,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -67,6 +69,15 @@ class ThreadVmRepositoryUnknownError extends Schema.TaggedError<ThreadVmReposito
   }
 }
 
+const decodePublishedProject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      environmentId: Schema.String,
+      subdirectory: Schema.optionalKey(BoatCheckoutSubdirectory),
+    }),
+  ),
+);
+
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
 const isGitCommandError = Schema.is(GitCommandError);
 const isOwnFailure = Schema.is(
@@ -76,15 +87,32 @@ const isOwnFailure = Schema.is(
 const nameWithOwner = (repositoryUrl: string) =>
   repositoryUrl.replace("https://github.com/", "").replace(/\.git$/, "");
 
-function failureReason(request: ThreadVmRequest, error: unknown): string {
-  if (isOwnFailure(error)) return error.message;
+// Git also classifies broken connections as remote_unreachable.
+export function deniedByGitHub(reason: GitCommandError["reason"], detail: string) {
+  return (
+    reason === "authentication_failed" ||
+    /(?:remote: Repository not found\.|fatal: repository '[^']+' not found|The requested URL returned error: (?:401|403|404)\b)/i.test(
+      detail,
+    )
+  );
+}
+
+function preparationFailure(request: ThreadVmRequest, error: unknown) {
+  if (isOwnFailure(error)) return { reason: error.message };
+  if (request.project.source === "empty") return { reason: "The VM could not prepare No project." };
+  if (request.project.source === "files")
+    return { reason: "The VM could not prepare the project from its files." };
   const repository = nameWithOwner(request.project.repositoryUrl);
-  if (!isSourceControlRepositoryError(error)) return `${repository} could not be set up on the VM.`;
-  if (!isGitCommandError(error.cause)) return `${repository} could not be cloned in time.`;
-  return error.cause.reason === "authentication_failed" ||
-    error.cause.reason === "remote_unreachable"
-    ? `GitHub does not let this VM read ${repository}. Check that the repository exists and that Boat's GitHub connection may use it.`
-    : `${repository} could not be cloned. GitHub may not have answered.`;
+  if (!isSourceControlRepositoryError(error))
+    return { reason: `${repository} could not be set up on the VM.` };
+  if (!isGitCommandError(error.cause))
+    return { reason: `${repository} could not be cloned in time.` };
+  if (deniedByGitHub(error.cause.reason, error.detail))
+    return {
+      githubAccess: true as const,
+      reason: "Boat cannot read this GitHub repository. Check that it exists and give Boat access.",
+    };
+  return { reason: `${repository} could not be cloned. GitHub may not have answered.` };
 }
 
 /** @public */
@@ -116,6 +144,10 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
     phase: "hosting",
     reason: null,
     projectId: project.id,
+    ...(project.source && { source: project.source }),
+    ...("repositoryUrl" in project && {
+      checkout: { repositoryUrl: project.repositoryUrl, subdirectory: project.subdirectory },
+    }),
     workspacePath: null,
     ...Option.getOrUndefined(Option.filter(previous, () => prepared)),
     hosted: false,
@@ -154,12 +186,15 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
 
   // On the projects' disk, because a rename moves the finished checkout over.
   const clonesPath = path.join(config.stateDir, "boat-clones");
-  const cloneInto = Effect.fn("ThreadVmPreparation.clone")(function* (workspaceRoot: string) {
+  const cloneInto = Effect.fn("ThreadVmPreparation.clone")(function* (
+    workspaceRoot: string,
+    remoteUrl: string,
+  ) {
     // In a folder of its own, so a Git process that outlived its server cannot write into this one.
     const staging = yield* fileSystem.makeTempDirectoryScoped({ directory: clonesPath });
     const checkout = path.join(staging, path.basename(workspaceRoot));
     yield* repositories.cloneRepository(
-      { remoteUrl: project.repositoryUrl, destinationPath: checkout, protocol: "https" },
+      { remoteUrl, destinationPath: checkout, protocol: "https" },
       { timeoutMs: CLONE_TIMEOUT_MS },
     );
     yield* fileSystem.rename(checkout, workspaceRoot);
@@ -188,20 +223,58 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
   ).pipe(Effect.catch(() => Effect.logWarning("Could not set the user's name for Git on this VM")));
 
   const setUpProject = Effect.gen(function* () {
+    if (project.source === "empty") {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const { projectId } = yield* folders.ensureScratchProject;
+      if (projectId !== project.id) {
+        return yield* new ManagedProjectFolders.ScratchProjectError({
+          workspaceRoot: config.baseDir,
+          cause: "No project already has another id.",
+        });
+      }
+      if (project.scripts.length > 0) {
+        yield* projects.update({
+          projectId,
+          commandId: CommandId.make(`scratch-project-scripts:${projectId}`),
+          scripts: project.scripts,
+        });
+      }
+      yield* save({
+        phase: "ready",
+        workspacePath: ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+      });
+      return;
+    }
     yield* save({ phase: "cloning" });
     const workspaceRoot = path.join(
       config.baseDir,
       "projects",
-      path.basename(project.repositoryUrl).replace(/\.git$/, ""),
+      project.source === "files"
+        ? "project"
+        : path.basename(project.repositoryUrl).replace(/\.git$/, ""),
     );
     yield* fileSystem.makeDirectory(path.dirname(workspaceRoot), { recursive: true });
     yield* fileSystem
       .remove(clonesPath, { recursive: true, force: true })
       .pipe(Effect.ignore({ log: true }));
     yield* fileSystem.makeDirectory(clonesPath, { recursive: true });
-    // Only the rename at the end of a clone creates this folder, so a checkout in it is finished.
-    if (!(yield* fileSystem.exists(workspaceRoot))) {
-      yield* cloneInto(workspaceRoot).pipe(
+    let subdirectory = project.subdirectory;
+    // Delivery publishes a complete checkout with one rename, possibly after a long upload.
+    if (project.source === "files") {
+      yield* fileSystem
+        .exists(workspaceRoot)
+        .pipe(Effect.repeat({ while: (exists) => !exists, schedule: Schedule.spaced("1 second") }));
+      const published = yield* fileSystem
+        .readFileString(path.join(workspaceRoot, ".git", "boat-project"))
+        .pipe(
+          Effect.flatMap((text) => Effect.fromOption(decodePublishedProject(text))),
+          Effect.orElseSucceed(() => null),
+        );
+      if (published?.environmentId !== request.environmentId)
+        return yield* new ThreadVmFolderTakenError({ folder: workspaceRoot });
+      subdirectory ??= published.subdirectory ?? null;
+    } else if (!(yield* fileSystem.exists(workspaceRoot))) {
+      yield* cloneInto(workspaceRoot, project.repositoryUrl).pipe(
         Effect.retry({
           ...CLONE_RETRY,
           while: (error) => isSourceControlRepositoryError(error) && isGitCommandError(error.cause),
@@ -220,10 +293,13 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
     const created = yield* projects.finishClone({
       projectId: project.id,
       workspaceRoot,
-      subdirectory: project.subdirectory,
+      subdirectory,
     });
     // The app groups projects by repository, and `finishClone` leaves the lookup running.
-    if ((yield* enrichment.readRepositoryIdentity(created.workspaceRoot)) === null) {
+    if (
+      project.source !== "files" &&
+      (yield* enrichment.readRepositoryIdentity(created.workspaceRoot)) === null
+    ) {
       return yield* new ThreadVmRepositoryUnknownError({ workspaceRoot: created.workspaceRoot });
     }
     yield* setAuthor;
@@ -232,7 +308,7 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
   }).pipe(
     Effect.catch((error) =>
       Effect.logError("Could not prepare the cloud thread's project", { cause: error }).pipe(
-        Effect.andThen(save({ phase: "failed", reason: failureReason(request, error) })),
+        Effect.andThen(save({ phase: "failed", ...preparationFailure(request, error) })),
       ),
     ),
   );

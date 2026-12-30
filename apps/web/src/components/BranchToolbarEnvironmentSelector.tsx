@@ -111,7 +111,9 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       open={open}
       onOpenChange={setOpen}
       value={autoEnvironmentLabel ? AUTO_VALUE : environmentValue(environmentId)}
-      onValueChange={(value) => {
+      onValueChange={(value, details) => {
+        // Base UI resets to the initial machine while a project switch replaces the Cloud option.
+        if (details.reason === "none") return;
         if (value === ADD_MACHINE_VALUE) {
           onAddToMachine?.();
         } else if (value === AUTO_VALUE) {

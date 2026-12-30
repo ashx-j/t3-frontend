@@ -23,11 +23,11 @@ export class ThreadVmLosses extends Context.Service<
 >()("t3/boat/ThreadVmLosses") {}
 
 const make = Effect.gen(function* () {
-  if ((yield* ThreadVm) === undefined) {
+  const request = yield* ThreadVm;
+  if (request === undefined) {
     return ThreadVmLosses.of({ read: Function.constant(Effect.succeed(UNKNOWN)) });
   }
-  const { findCheckout, listThreads } = yield* makeThreadVmThreads;
-  const pack = yield* ThreadWorkPack.make;
+  const { readWork, listThreads } = yield* makeThreadVmThreads(request);
 
   const read = Effect.fn("ThreadVmLosses.read")(
     function* ({ threadId }: BoatReadThreadLossesInput) {
@@ -35,12 +35,7 @@ const make = Effect.gen(function* () {
       const [first] = threads;
       if (first === undefined) return UNKNOWN;
       const thread = threads.find(({ id }) => id === threadId) ?? first;
-      const { work } = yield* findCheckout(thread).pipe(
-        Effect.flatMap((cwd) =>
-          cwd === undefined
-            ? Effect.succeed(ThreadWorkPack.unreadableWork("no-checkout"))
-            : pack({ cwd, threadId: thread.id, folder: null, previous: null }),
-        ),
+      const { work } = yield* readWork(thread, null, null).pipe(
         Effect.timeout(WORK_LIMIT),
         Effect.catch((cause) =>
           Effect.logWarning("Could not look at the work of the cloud thread", { cause }).pipe(

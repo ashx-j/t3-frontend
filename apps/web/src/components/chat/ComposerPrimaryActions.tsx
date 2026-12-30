@@ -495,7 +495,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             ? gt`Steer message`
             : gt`Submit message`;
   const submitStatus = isEnvironmentUnavailable
-    ? gt`Environment disconnected`
+    ? (sendDisabledReason ?? gt`Environment disconnected`)
     : isSendHeld
       ? gt`Sending when ready`
       : (sendDisabledReason ??

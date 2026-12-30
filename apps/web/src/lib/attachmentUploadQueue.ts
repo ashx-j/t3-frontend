@@ -106,7 +106,7 @@ function resolveCurrentFileDraftTarget(job: DraftFileOwner): ComposerThreadTarge
     }
     const draftSession = store.draftThreadsByThreadKey[key];
     if (draftSession !== undefined) {
-      if (draftSession.environmentId === job.environmentId) {
+      if ((draftSession.cloud?.starterId ?? draftSession.environmentId) === job.environmentId) {
         return DraftId.make(key);
       }
       continue;
@@ -692,7 +692,7 @@ export function getUploadedAttachments(input: {
 export function releaseDraftAttachment(
   attachment: ComposerImageAttachment | ComposerFileAttachment,
 ): void {
-  if (attachment.type === "file") forgetVoiceRecording(attachment.name);
+  if (attachment.type === "file") forgetVoiceRecording(attachment.name, attachment.id);
   if (
     attachment.type === "file" &&
     attachment.uploadedAttachmentId !== undefined &&

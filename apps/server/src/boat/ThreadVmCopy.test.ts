@@ -3,6 +3,7 @@ import { EnvironmentId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
@@ -18,8 +19,13 @@ import {
   THREAD_COPY_FOLDER,
   THREAD_COPY_MANIFEST,
 } from "./ThreadCopyFormat.ts";
+import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { makeCheckouts, PROJECT } from "./checkouts.testkit.ts";
+import { ThreadVm } from "./ThreadVm.ts";
+import * as ThreadVmLosses from "./ThreadVmLosses.ts";
 import * as ThreadVmCopy from "./ThreadVmCopy.ts";
-import { readThreadPresence } from "./ThreadVmThreads.ts";
+import { makeThreadVmThreads, readThreadPresence } from "./ThreadVmThreads.ts";
 
 const THREAD = ThreadId.make("thread-1");
 const thread = idleThreadProjection({
@@ -203,4 +209,85 @@ it.layer(makeMcpTestBaseLayer({ prefix: "thread-vm-copy-" }))(
       }),
     );
   },
+);
+
+it.effect("counts only this thread's files at a No project stop, without a Git bundle", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = scratchFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path);
+    const worktreePath = path.join(root, "first");
+    yield* fs.makeDirectory(path.join(worktreePath, "notes"), { recursive: true });
+    yield* fs.writeFileString(path.join(worktreePath, "notes", "result.txt"), "hello");
+    yield* fs.writeFileString(path.join(root, "another.txt"), "other");
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({
+      events: [threadCreatedEvent("event:scratch", { ...thread, worktreePath })],
+    });
+    const environmentId = EnvironmentId.make("other-machine");
+    const copy = yield* ThreadVmCopy.make({
+      ...REQUEST,
+      project: {
+        id: thread.projectId,
+        source: "empty",
+        title: "No project",
+        scripts: [],
+        environmentId,
+      },
+    });
+    yield* copy.write;
+    const { manifest } = yield* readDisk;
+    assert.equal(manifest?.projectEnvironmentId, environmentId);
+    assert.equal(manifest?.repository, "");
+    assert.equal(manifest?.work.state, "none");
+    assert.deepStrictEqual(manifest?.work.leftOut, [
+      { reason: "files", count: 1, paths: [path.join("notes", "result.txt")] },
+    ]);
+    assert.deepStrictEqual(
+      manifest?.files.map(({ kind }) => kind),
+      ["conversation"],
+    );
+  }).pipe(Effect.scoped, Effect.provide(makeMcpTestBaseLayer({ prefix: "thread-vm-scratch-" }))),
+);
+
+it.effect("keeps the result of a renamed project folder within its own worktree", () =>
+  Effect.gen(function* () {
+    const { mine, git, home, commit } = yield* makeCheckouts;
+    const checkout = home + "/outer/checkout";
+    yield* commit(mine, { "apps/web/index": "web" });
+    yield* git(mine, "worktree", "add", "-qb", "outer", home + "/outer");
+    yield* git(mine, "worktree", "add", "-qb", "feature", checkout);
+    const worktreePath = checkout + "/apps/web";
+    const request = { ...REQUEST, project: { ...REQUEST.project, subdirectory: "apps/web" } };
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [threadCreatedEvent("event:move", { ...thread, projectId: PROJECT, worktreePath })],
+    });
+    yield* git(checkout, "mv", "apps/web", "apps/site");
+    yield* git(checkout, "commit", "-qm", "Rename web");
+    const copy = yield* ThreadVmCopy.make(request);
+    yield* copy.write;
+    const { manifest } = yield* readDisk;
+    assert.equal(manifest?.work.state, "saved");
+    assert.equal(manifest?.work.branch, "feature");
+    assert.isTrue(manifest?.files.some(({ kind }) => kind === "work"));
+    const losses = yield* ThreadVmLosses.ThreadVmLosses.pipe(
+      Effect.provide(ThreadVmLosses.layer),
+      Effect.provideService(ThreadVm, request),
+    );
+    const warning = yield* losses.read({ threadId: THREAD });
+    assert.equal(warning.work?.fingerprint, manifest?.work.fingerprint);
+    const vm = yield* makeThreadVmThreads(request);
+    const [first] = yield* vm.listThreads;
+    assert(first);
+    const result = home + "/result.git";
+    const packed = yield* vm.readWork(first, home, null, result);
+    assert.equal(packed.work.fingerprint, manifest?.work.fingerprint);
+    assert.equal(yield* git(result, "show", "refs/t3b/result:apps/site/index"), "web");
+    yield* git(mine, "worktree", "remove", checkout);
+    yield* commit(home + "/outer", { unrelated: "another worktree" });
+    assert.equal((yield* vm.readWork(first, null, null)).work.state, "unreadable");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(makeMcpTestBaseLayer()))),
+  ),
 );

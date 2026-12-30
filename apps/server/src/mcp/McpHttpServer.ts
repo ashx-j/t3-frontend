@@ -94,7 +94,7 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
-import { CloudThreadToolkit } from "./toolkits/cloudThread/tools.ts";
+import { CloudThreadToolkit, withCloudHandoffHint } from "./toolkits/cloudThread/tools.ts";
 import * as CloudThreadHandlers from "./toolkits/cloudThread/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
@@ -1571,10 +1571,12 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
           ? options
           : {
               ...options,
-              tool: new McpSchema.Tool({
-                ...options.tool,
-                inputSchema: advertisedJsonSchema(tool),
-              }),
+              tool: withCloudHandoffHint(
+                new McpSchema.Tool({
+                  ...options.tool,
+                  inputSchema: advertisedJsonSchema(tool),
+                }),
+              ),
             },
       );
     }),

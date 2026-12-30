@@ -1,4 +1,9 @@
 import { EnvironmentId, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import {
+  type BoatThreadProject,
+  BoatGitHubRepositoryUrl,
+  BoatCheckoutSubdirectory,
+} from "@t3tools/contracts/boat/threadVm";
 import { ProjectScript } from "@t3tools/contracts/project";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -18,8 +23,23 @@ const nameFor = Effect.fnUntraced(function* (prefix: string, id: string) {
  * A variable that a VM starts with, whose name stands for its project. Boat lists the names, and
  * nothing on the VM can change that list, unlike the VM's labels and its own record.
  */
-export const threadVmProjectVariable = (projectId: ProjectId) =>
-  nameFor("T3_BOAT_PROJECT_", projectId);
+export const threadVmProjectVariable = (projectId: ProjectId, external = false) =>
+  nameFor(external ? "T3_BOAT_EXTERNAL_" : "T3_BOAT_PROJECT_", projectId);
+
+export const normalizeGitHubUrl = (url: string) => url.toLowerCase().replace(/\.git$/, "");
+
+/** Titles and scripts can change between the start of a draft and its send. */
+export const threadVmSourceVariable = (project: BoatThreadProject) =>
+  nameFor(
+    "T3_BOAT_SOURCE_",
+    JSON.stringify([
+      project.environmentId,
+      project.source,
+      ...(project.source === "github"
+        ? [normalizeGitHubUrl(project.repositoryUrl), project.subdirectory ?? null]
+        : []),
+    ]),
+  );
 
 /** The same for the VM's environment id, which says whose VM it is when T3 Code deletes one. */
 export const threadVmIdVariable = (environmentId: EnvironmentId) =>
@@ -32,27 +52,12 @@ export const threadVmIdVariable = (environmentId: EnvironmentId) =>
  */
 export const THREAD_VM_MARKER_VARIABLE = "T3_BOAT_THREAD_VM";
 
-const GITHUB_REPOSITORY_URL =
-  /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}(?:\.git)?$)(?!\.git$)[A-Za-z0-9._-]+$/;
-
-const GitHubRepositoryUrl = Schema.String.check(
-  Schema.isMaxLength(300),
-  Schema.isPattern(GITHUB_REPOSITORY_URL, {
-    expected: "https://github.com/<owner>/<repository> without credentials",
-  }),
-);
-
-const isPathInsideCheckout = (path: string) =>
-  !path.includes("\\") &&
-  !path.includes("\0") &&
-  path.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
-
-const CheckoutSubdirectory = Schema.String.check(
-  Schema.isMaxLength(1024),
-  Schema.makeFilter(isPathInsideCheckout, {
-    expected: "a relative path inside the checkout, with / between its folders",
-  }),
-);
+const projectFields = {
+  id: ProjectId,
+  title: TrimmedNonEmptyString,
+  environmentId: Schema.optionalKey(EnvironmentId),
+  scripts: Schema.Array(ProjectScript),
+};
 
 /**
  * What a VM has to know to become the machine of one cloud thread. The machine that forks the VM
@@ -61,17 +66,23 @@ const CheckoutSubdirectory = Schema.String.check(
  */
 export const ThreadVmRequest = Schema.Struct({
   version: Schema.Literal(1),
+  autoStopSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** The id this VM's server answers under. Also in Boat's idempotency key, so a repeated request finds the same VM. */
   environmentId: EnvironmentId,
-  project: Schema.Struct({
-    id: ProjectId,
-    title: TrimmedNonEmptyString,
-    repositoryUrl: GitHubRepositoryUrl,
-    /** The project's folder in the checkout, or null for its root. The root also stands in for a folder that the default branch lacks. */
-    subdirectory: Schema.NullOr(CheckoutSubdirectory),
-    /** As `resolveProjectScripts` gives them on the user's machine. */
-    scripts: Schema.Array(ProjectScript),
-  }),
+  project: Schema.Union([
+    Schema.Struct({
+      ...projectFields,
+      source: Schema.optionalKey(Schema.Literal("github")),
+      repositoryUrl: BoatGitHubRepositoryUrl,
+      subdirectory: Schema.NullOr(BoatCheckoutSubdirectory),
+    }),
+    Schema.Struct({ ...projectFields, source: Schema.Literal("empty") }),
+    Schema.Struct({
+      ...projectFields,
+      source: Schema.Literal("files"),
+      subdirectory: Schema.NullOr(BoatCheckoutSubdirectory),
+    }),
+  ]),
   /** The user's Git name and address for this project, for commits on a VM that has none. */
   author: Schema.optionalKey(
     Schema.Struct({

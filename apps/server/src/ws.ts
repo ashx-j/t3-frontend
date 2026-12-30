@@ -5362,7 +5362,7 @@ export const layer = Layer.unwrap(
                 ),
               ),
             ).pipe(
-              Layer.merge(boatRpcLayer(connection.session.scopes)),
+              Layer.merge(boatRpcLayer(connection.session.scopes, connection.session.sessionId)),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),

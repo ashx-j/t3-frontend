@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   deleteThroughHosts,
+  fileLossPaths,
   hasLosses,
   lossesOfCopy,
   lossesOfVm,
@@ -19,6 +20,7 @@ import {
   ownsVm,
   type SeenOfVm,
   vmDeleteProblemsText,
+  workLossText,
 } from "./threadDelete.ts";
 
 const laptop = EnvironmentId.make("laptop");
@@ -288,6 +290,20 @@ describe("what goes with a cloud thread", () => {
     expect(lossesOfVm(answer, 2, lost)).toMatchObject({ otherThreads: 2 });
     expect(lossesOfVm(answer, 2)).toMatchObject({ otherThreads: 2 });
     expect(lossesOfVm(null, 0, lost)).toMatchObject({ isUncertain: true, work: { commits: 3 } });
+    const unreadable = { ...clean, state: "unreadable" as const };
+    expect(workLossText({ ...lost, work: unreadable })).toBeNull();
+    expect(
+      workLossText({ ...lost, work: { ...unreadable, savedAt: saved.savedAt } }),
+    ).not.toBeNull();
+  });
+
+  it("shows the names of files only on the VM even without a Git bundle", () => {
+    const paths = ["notes/a.txt", "b.txt"];
+    const work: BoatThreadWork = { ...clean, leftOut: [{ reason: "files", count: 3, paths }] };
+    const losses = lossesOfVm({ threadId: copy.threadId, otherThreads: 0, work }, 0);
+    expect(hasLosses(losses)).toBe(true);
+    expect(otherLossTexts(losses)).toEqual(["3 new files"]);
+    expect(fileLossPaths(losses)).toEqual(paths);
   });
 
   it("names what no branch can save", () => {

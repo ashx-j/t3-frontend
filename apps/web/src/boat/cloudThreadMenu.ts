@@ -11,9 +11,11 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { useThreadActions } from "../hooks/useThreadActions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readThreadShell } from "../state/entities";
+import { cancelMove, isCancellingAtom } from "./cloudMoveActions";
 import { isTakingBackAtom, takeBack } from "./takeBack";
 import { isOnThreadVm, isThreadGone, readUnsentSend } from "./threadSends";
 
+export { canContinueElsewhere, offersCloud } from "./cloudMoveActions";
 export { deletesVm } from "./deleteCloudThread";
 
 type CloudMenuId = "take-back" | "mark-unread" | "delete";
@@ -57,18 +59,23 @@ export function readCloudThreadMenu(
   const { environmentId, threadId } = threadRef;
   const entry = readUnsentSend(environmentId);
   if (entry?.send.threadId === threadId) {
-    const isTakingBack = appAtomRegistry.get(isTakingBackAtom(environmentId));
+    const isMove = entry.send.original !== undefined;
+    const isTakingBack =
+      appAtomRegistry.get(isTakingBackAtom(environmentId)) ||
+      appAtomRegistry.get(isCancellingAtom(environmentId));
     return {
       items: [
         {
           id: "take-back",
-          label: m(msg("Edit message")),
+          label: isMove ? m(msg("Cancel move")) : m(msg("Edit message")),
           disabled: isTakingBack,
         },
         ...(isOnThreadVm(environmentId) ? [{ ...deleteItem(m), disabled: isTakingBack }] : []),
       ],
-      run: async (action) =>
-        action === "delete" ? deleteThread(threadRef, m, actions) : takeBack(entry),
+      run: async (action) => {
+        if (action === "delete") return deleteThread(threadRef, m, actions);
+        await (isMove ? cancelMove(entry) : takeBack(entry));
+      },
     };
   }
   if (!isThreadGone(threadRef)) return null;

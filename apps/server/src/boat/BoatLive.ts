@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as AgentFiles from "./AgentFiles.ts";
 import * as BoatAccount from "./BoatAccount.ts";
@@ -10,11 +11,13 @@ import * as BoatThreadBranches from "./BoatThreadBranches.ts";
 import * as BoatThreadCopies from "./BoatThreadCopies.ts";
 import * as BoatThreadCopyRelay from "./BoatThreadCopyRelay.ts";
 import * as BoatThreadDeletes from "./BoatThreadDeletes.ts";
+import * as BoatThreadResults from "./BoatThreadResults.ts";
 import * as BoatThreadSends from "./BoatThreadSends.ts";
 import * as BoatThreadVmLinks from "./BoatThreadVmLinks.ts";
 import * as BoatThreadVms from "./BoatThreadVms.ts";
 import * as BoatThreadVmTimers from "./BoatThreadVmTimers.ts";
 import * as BoatLocalWork from "./LocalWork.ts";
+import * as ThreadVmImport from "./ThreadVmImport.ts";
 import * as ThreadVmLosses from "./ThreadVmLosses.ts";
 import * as ThreadVmPreparation from "./ThreadVmPreparation.ts";
 import * as ThreadVmSleep from "./ThreadVmSleep.ts";
@@ -42,8 +45,11 @@ export const layer = Layer.mergeAll(
   BoatThreadCopyRelay.layer,
   BoatThreadVmLinks.layer,
   BoatThreadBranches.layer,
+  BoatThreadResults.layer,
+  ThreadVmImport.layer.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
   ThreadVmLosses.layer.pipe(Layer.provide(ProjectionStore.layer)),
 ).pipe(
   Layer.provideMerge(Layer.merge(BoatThreadSends.layer, BoatThreadCopies.layer)),
   Layer.provideMerge(Layer.merge(BoatThreadVms.layer, BoatLocalWork.layer)),
 );
+export { layerRoute as layerTransferRoute } from "./threadVmTransfers.ts";

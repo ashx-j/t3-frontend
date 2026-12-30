@@ -358,7 +358,11 @@ const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   .annotate(Tool.Title, "Ask to move this thread to a linked environment")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
+  .annotate(
+    McpSchema.EnabledWhen,
+    () =>
+      McpInvocationContext.hiddenWhileLinksOff() || McpInvocationContext.hiddenFromOutsideClients(),
+  );
 
 const EnvironmentLinksTool = Tool.make("t3_environment_links", {
   description:

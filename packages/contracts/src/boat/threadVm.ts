@@ -1,8 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, IsoDateTime, ProjectId } from "../baseSchemas.ts";
+import { EnvironmentId, IsoDateTime, ProjectId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { ProjectScript } from "../project.ts";
 import { BoatProblem } from "./account.ts";
 import { readUnknownAs } from "./unknown.ts";
+
+const GITHUB_REPOSITORY_URL =
+  /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}(?:\.git)?$)(?!\.git$)[A-Za-z0-9._-]+$/;
+
+export const BoatGitHubRepositoryUrl = Schema.String.check(
+  Schema.isMaxLength(300),
+  Schema.isPattern(GITHUB_REPOSITORY_URL, {
+    expected: "https://github.com/<owner>/<repository> without credentials",
+  }),
+);
 
 export const KnownBoatThreadVmFailure = Schema.Union([
   Schema.Struct({ reason: Schema.Literal("boat"), problem: BoatProblem }),
@@ -18,7 +29,12 @@ export const KnownBoatThreadVmFailure = Schema.Union([
     ]),
   }),
   /** The VM could not get the project. `message` is its sentence for the user, in English. */
-  Schema.Struct({ reason: Schema.Literal("project-failed"), message: Schema.String }),
+  Schema.Struct({
+    reason: Schema.Literal("project-failed"),
+    message: Schema.String,
+    githubAccess: Schema.optionalKey(Schema.Literal(true)),
+    repositoryUrl: Schema.optionalKey(BoatGitHubRepositoryUrl),
+  }),
 ]);
 export const BoatThreadVmFailure = readUnknownAs(KnownBoatThreadVmFailure, { reason: "vm-failed" });
 export type BoatThreadVmFailure = typeof BoatThreadVmFailure.Type;
@@ -37,14 +53,54 @@ export const BoatThreadVm = Schema.Struct({
 });
 export type BoatThreadVm = typeof BoatThreadVm.Type;
 
+const isPathInsideCheckout = (path: string) =>
+  !path.includes("\\") &&
+  !path.includes("\0") &&
+  path.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
+
+export const BoatCheckoutSubdirectory = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.makeFilter(isPathInsideCheckout, {
+    expected: "a relative path inside the checkout, with / between its folders",
+  }),
+);
+
+export const BOAT_GITHUB_URL = "https://boat.dev/dashboard?tab=environment";
+
+const ProjectDetails = {
+  /** Absent for an address or an empty folder supplied by an agent. */
+  environmentId: Schema.optionalKey(EnvironmentId),
+  title: TrimmedNonEmptyString,
+  scripts: Schema.optionalKey(Schema.Array(ProjectScript)),
+};
+
+export const BoatThreadProject = Schema.Union([
+  Schema.Struct({
+    ...ProjectDetails,
+    source: Schema.Literal("github"),
+    repositoryUrl: BoatGitHubRepositoryUrl,
+    subdirectory: Schema.optionalKey(Schema.NullOr(BoatCheckoutSubdirectory)),
+  }),
+  Schema.Struct({ ...ProjectDetails, source: Schema.Literal("empty") }),
+  Schema.Struct({
+    ...ProjectDetails,
+    source: Schema.Literal("files"),
+    originalFolder: Schema.optionalKey(Schema.String),
+    subdirectory: Schema.optionalKey(Schema.NullOr(BoatCheckoutSubdirectory)),
+  }),
+]);
+export type BoatThreadProject = typeof BoatThreadProject.Type;
+
 export const BoatStartThreadVmInput = Schema.Struct({
   /**
    * The id the VM's server will answer under, made up by the caller. It is also in Boat's idempotency
    * key, so a repeated call finds the same VM, also after a failure or a restart of this server.
    */
   environmentId: EnvironmentId,
-  /** The project on this server. It has the same id on the VM. */
+  /** The project keeps this id on the VM. */
   projectId: ProjectId,
+  /** Omit for a project on this server, including its No project. */
+  project: Schema.optionalKey(BoatThreadProject),
 });
 export type BoatStartThreadVmInput = typeof BoatStartThreadVmInput.Type;
 

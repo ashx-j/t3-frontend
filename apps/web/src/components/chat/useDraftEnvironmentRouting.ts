@@ -465,6 +465,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     const pending = environmentChangeRef.current;
     return pending !== null && pending.scope === environmentChangeScopeRef.current ? pending : null;
   };
+  const cancelPendingEnvironmentChange = () => {
+    environmentChangeRef.current?.controller.abort();
+    environmentChangeRef.current = null;
+    setBusyEnvironmentChange(null);
+  };
   const onAutoEnvironment = () => {
     if (envLocked || !draftId || sendInFlightRef.current) return;
     if (composerHasAttachments) {
@@ -480,9 +485,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       });
       return;
     }
-    environmentChangeRef.current?.controller.abort();
-    environmentChangeRef.current = null;
-    setBusyEnvironmentChange(null);
+    cancelPendingEnvironmentChange();
     loadBalancing.refresh(
       logicalProjectEnvironments
         .filter(
@@ -685,6 +688,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     autoEnvironmentLabel,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
+    cancelPendingEnvironmentChange,
     onEnvironmentChangeStable,
   };
 }

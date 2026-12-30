@@ -9,8 +9,10 @@ import * as Schema from "effect/Schema";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { BUNDLE_REF } from "./ThreadVmLocalWork.ts";
 
-const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-const TIMEOUT_MS = 2 * 60_000;
+/** For one command of Git. */
+const LIMITS = { timeoutMs: 2 * 60_000, maxOutputBytes: 32 * 1024 * 1024 };
+/** Git reads a file above this in pieces and not at once, and looks for no similar one. */
+export const BIG_FILES = ["-c", "core.bigFileThreshold=32m"];
 
 /** For a commit that nobody made by hand. */
 export const T3_IDENTITY = {
@@ -49,6 +51,9 @@ export const NO_STATUS: CheckoutStatus = {
   submodules: [],
   nestedRepositories: [],
 };
+
+// Git's empty tree is the base when no file in the snapshot is already on the other machine.
+export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 export const splitPaths = (output: string) => output.split("\0").filter((entry) => entry !== "");
 
@@ -107,7 +112,7 @@ function gitReason(stderr: string): string {
  * Reads what a checkout has and GitHub lacks. The checkout is never written to, and none of its hooks
  * run: new objects, the index they are made with and their ref go into a store of the caller's.
  */
-export const make = Effect.gen(function* () {
+export const makeWith = Effect.fnUntraced(function* (limits: typeof LIMITS) {
   const driver = yield* GitVcsDriver.GitVcsDriver;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -130,7 +135,7 @@ export const make = Effect.gen(function* () {
     args: ReadonlyArray<string>,
     options: Pick<
       GitVcsDriver.ExecuteGitInput,
-      "env" | "stdin" | "allowNonZeroExit" | "raisesOomScore"
+      "env" | "stdin" | "allowNonZeroExit" | "raisesOomScore" | "timeoutMs"
     > = {},
   ) =>
     driver
@@ -138,8 +143,7 @@ export const make = Effect.gen(function* () {
         operation: "CheckoutWork",
         cwd,
         args,
-        timeoutMs: TIMEOUT_MS,
-        maxOutputBytes: MAX_OUTPUT_BYTES,
+        ...limits,
         ...options,
         allowNonZeroExit: true,
       })
@@ -188,6 +192,8 @@ export const make = Effect.gen(function* () {
     commit: string,
     remotes: ReadonlyArray<string>,
   ) {
+    if (remotes.length === 0)
+      return { count: Number(yield* read(cwd, ["rev-list", "--count", commit])), parents: [] };
     const lines = (yield* read(cwd, [
       "rev-list",
       "--boundary",
@@ -267,6 +273,9 @@ export const make = Effect.gen(function* () {
       readonly config: ReadonlyArray<string>;
       readonly identity: Partial<typeof T3_IDENTITY>;
       readonly leaveOut: ReadonlyArray<string>;
+      readonly excludeEnv?: boolean;
+      /** Dates the commit like `base`, so that the same files make the same commit. */
+      readonly stableDate?: boolean;
       readonly unchanged?: ReadonlyArray<string>;
     }) {
       const { base, checkout, config, identity, leaveOut, store, unchanged = [] } = input;
@@ -299,10 +308,17 @@ export const make = Effect.gen(function* () {
           yield* fs.utimes(index, seconds, seconds);
         }
       }
+      const restore = [
+        ...(input.excludeEnv
+          ? [".env", ".env.*", ".env/**", ".env.*/**"].map((glob) => `:(top,glob,icase)**/${glob}`)
+          : []),
+        ...unchanged.map((entry) => `:(top,literal)${entry}`),
+      ];
       yield* execute(
         checkout,
         [
           ...config,
+          ...BIG_FILES,
           // Only the bundle has to be small, and Git compresses the files again for it.
           "-c",
           "core.looseCompression=0",
@@ -313,31 +329,23 @@ export const make = Effect.gen(function* () {
           ...(sparse ? ["--sparse"] : []),
           "--",
           ":/",
-          ...[...leaveOut, ...unchanged].map((entry) => `:(top,exclude,literal)${entry}`),
+          ...restore.map((spec) => spec.replace(":(top,", ":(top,exclude,")),
+          ...leaveOut.map((entry) => `:(top,exclude,literal)${entry}`),
         ],
         { env },
       );
-      if (unchanged.length > 0) {
-        const kept = yield* read(checkout, [
-          "--literal-pathspecs",
-          "ls-tree",
-          "-r",
-          "-z",
-          "--full-tree",
-          base,
-          "--",
-          ...unchanged,
-        ]);
-        const removed = unchanged.map((entry) => `0 ${"0".repeat(base.length)}\t${entry}\0`);
-        yield* execute(checkout, ["update-index", "-z", "--index-info"], {
-          env,
-          stdin: removed.join("") + kept,
-        });
+      if (restore.length > 0) {
+        yield* execute(checkout, [...config, "reset", "--quiet", base, "--", ...restore], { env });
       }
       const tree = (yield* read(checkout, [...config, "write-tree"], { env })).trim();
       if (tree === (yield* read(checkout, ["rev-parse", `${base}^{tree}`])).trim()) return null;
       const args = ["commit-tree", tree, "-p", base, "-m", "Uncommitted changes"];
-      return (yield* read(checkout, args, { env })).trim();
+      const date = input.stableDate
+        ? (yield* read(checkout, ["show", "-s", "--format=%cI", base])).trim()
+        : undefined;
+      return (yield* read(checkout, args, {
+        env: date ? { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : env,
+      })).trim();
     },
     Effect.catchTags({ PlatformError: ({ message }) => Effect.fail(unreadable(message)) }),
   );
@@ -349,7 +357,7 @@ export const make = Effect.gen(function* () {
     head: string,
   ) {
     let paths: ReadonlyArray<string> | undefined;
-    for (const parent of parents) {
+    for (const parent of parents.length ? parents : [EMPTY_TREE]) {
       const changed = new Set(
         splitPaths(
           yield* read(store, [
@@ -413,8 +421,36 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const preparePush = Effect.fn("CheckoutWork.preparePush")(
+    function* (store: string, branch: string | null, start: string, head: string) {
+      const report = `kind=repo\nbranch=${branch ?? ""}\nstart=${start}\nhead=${head}\n`;
+      const blob = (stdin: string) =>
+        read(store, [`--git-dir=${store}`, "hash-object", "-w", "--stdin"], { stdin }).pipe(
+          Effect.map((value) => value.trim()),
+        );
+      const refs = { start, head, report: yield* blob(report), answer: yield* blob("done\n") };
+      yield* execute(store, [`--git-dir=${store}`, "update-ref", "--stdin"], {
+        stdin: Object.entries(refs)
+          .map(([name, id]) => `create refs/t3b/${name} ${id}\n`)
+          .join(""),
+      });
+      // With no --local, repack also copies reachable objects borrowed from the checkout.
+      yield* execute(
+        store,
+        [`--git-dir=${store}`, "-c", "pack.window=0", "-c", "pack.compression=1", "repack", "-ad"],
+        {
+          timeoutMs: 30 * 60_000,
+        },
+      );
+      yield* fs.remove(path.join(store, "objects", "info", "alternates"));
+      yield* fs.remove(path.join(store, "checkout-index"), { force: true });
+    },
+    Effect.catchTags({ PlatformError: ({ message }) => Effect.fail(unreadable(message)) }),
+  );
+
   return {
     execute,
+    preparePush,
     find,
     makeStore,
     read,
@@ -429,3 +465,5 @@ export const make = Effect.gen(function* () {
     writeBundle,
   };
 });
+
+export const make = makeWith(LIMITS);

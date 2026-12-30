@@ -17,10 +17,9 @@ import { threadSends } from "./threadSends";
 /** Says in a thread's header that the thread runs on a VM, and what came along from the user's machine. */
 export function CloudBreadcrumb({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const localWork = useAtomValue(
-    threadSends.sendAtom(environmentId),
-    (entry) => entry?.send.localWork ?? null,
-  );
+  const send = useAtomValue(threadSends.sendAtom(environmentId), (entry) => entry?.send);
+  const localWork = send?.localWork ?? null;
+  const isMove = send?.original !== undefined;
   const label = (
     <>
       <CloudIcon aria-hidden className="size-3.5" />
@@ -33,7 +32,7 @@ export function CloudBreadcrumb({ environmentId }: { readonly environmentId: Env
         <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
       </WorkspaceBreadcrumbSeparator>
       <WorkspaceBreadcrumbItem className="shrink-0 gap-1.5 text-muted-foreground">
-        {localWork === null || sentLocalWorkText(localWork) === null ? (
+        {localWork === null || sentLocalWorkText(localWork, isMove) === null ? (
           label
         ) : (
           <Popover>
@@ -41,7 +40,7 @@ export function CloudBreadcrumb({ environmentId }: { readonly environmentId: Env
               {label}
             </PopoverTrigger>
             <PopoverPopup align="start" width="md" aria-label={gt`Local work`}>
-              <SentLocalWork work={localWork} />
+              <SentLocalWork work={localWork} isMove={isMove} />
             </PopoverPopup>
           </Popover>
         )}

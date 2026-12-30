@@ -1,8 +1,10 @@
 import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { BOAT_WS_METHODS, BoatRpcGroup } from "@t3tools/contracts/boat/rpc";
 import { OrchestrationV2GetShellSnapshotError } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
@@ -16,9 +18,11 @@ import * as BoatTemplateVm from "./BoatTemplateVm.ts";
 import * as BoatThreadBranches from "./BoatThreadBranches.ts";
 import * as BoatThreadCopies from "./BoatThreadCopies.ts";
 import * as BoatThreadDeletes from "./BoatThreadDeletes.ts";
+import * as BoatThreadResults from "./BoatThreadResults.ts";
 import * as BoatThreadSends from "./BoatThreadSends.ts";
 import * as BoatThreadVms from "./BoatThreadVms.ts";
 import * as LocalWork from "./LocalWork.ts";
+import * as ThreadVmImport from "./ThreadVmImport.ts";
 import * as ThreadVmLosses from "./ThreadVmLosses.ts";
 import { readThreadPresence } from "./ThreadVmThreads.ts";
 
@@ -32,12 +36,14 @@ export const makeBoatRpcLayer = Effect.gen(function* () {
   const vms = yield* BoatThreadVms.BoatThreadVms;
   const sends = yield* BoatThreadSends.BoatThreadSends;
   const copies = yield* BoatThreadCopies.BoatThreadCopies;
+  const results = yield* BoatThreadResults.BoatThreadResults;
   const branches = yield* BoatThreadBranches.BoatThreadBranches;
   const deletes = yield* BoatThreadDeletes.BoatThreadDeletes;
+  const moves = yield* ThreadVmImport.ThreadVmImport;
   const losses = yield* ThreadVmLosses.ThreadVmLosses;
   const localWork = yield* LocalWork.LocalWork;
 
-  return (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+  return (scopes: ReadonlyArray<AuthEnvironmentScope>, sessionId: AuthSessionId) =>
     BoatRpcGroup.toLayer({
       [BOAT_WS_METHODS.account]: (input) => account.read(input),
       [BOAT_WS_METHODS.subscribe]: () =>
@@ -69,7 +75,13 @@ export const makeBoatRpcLayer = Effect.gen(function* () {
       [BOAT_WS_METHODS.setAgentSource]: (input) => template.setAgentSource(input),
       [BOAT_WS_METHODS.startThreadVm]: (input) => vms.start(input),
       [BOAT_WS_METHODS.pairThreadVm]: (input) => vms.pair(input),
+      [BOAT_WS_METHODS.importThread]: (input) => moves.importThread(input, sessionId),
+      [BOAT_WS_METHODS.confirmMove]: (input) => sends.confirmMove(input),
+      [BOAT_WS_METHODS.discardMove]: (input) => sends.discardMove(input),
       [BOAT_WS_METHODS.sendThread]: (input) => sends.send(input),
+      [BOAT_WS_METHODS.readTransfer]: ({ threadId, ...options }) =>
+        sends.readTransfer(threadId, options),
+      [BOAT_WS_METHODS.failTransfer]: (input) => sends.failTransfer(input),
       [BOAT_WS_METHODS.retrySend]: (input) => sends.retry(input),
       [BOAT_WS_METHODS.discardSend]: (input) => sends.discard(input),
       [BOAT_WS_METHODS.readThreadVms]: () => vms.read,
@@ -90,8 +102,8 @@ export const makeBoatRpcLayer = Effect.gen(function* () {
       [BOAT_WS_METHODS.deleteThread]: (input) => deletes.remove(input),
       [BOAT_WS_METHODS.readVmOwner]: (input) => deletes.ownerOf(input),
       [BOAT_WS_METHODS.readThreadLosses]: (input) => losses.read(input),
-      [BOAT_WS_METHODS.readThreadPresence]: ({ threadId }) =>
-        readThreadPresence(threads, threadId).pipe(
+      [BOAT_WS_METHODS.readThreadPresence]: ({ threadId, checkMove }) =>
+        readThreadPresence(threads, threadId, checkMove).pipe(
           Effect.mapError(
             (cause) =>
               new OrchestrationV2GetShellSnapshotError({
@@ -100,6 +112,10 @@ export const makeBoatRpcLayer = Effect.gen(function* () {
               }),
           ),
         ),
+      [BOAT_WS_METHODS.getThreadWork]: (input) =>
+        results.get(input, scopes.includes(AuthSourceControlWriteScope)),
+      [BOAT_WS_METHODS.takeThreadWork]: (input) => results.take(input),
+      [BOAT_WS_METHODS.serveThreadWork]: (input) => results.serve(input),
       [BOAT_WS_METHODS.createThreadBranch]: (input) => branches.create(input),
     });
 });

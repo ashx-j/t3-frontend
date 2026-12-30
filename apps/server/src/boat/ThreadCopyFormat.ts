@@ -67,6 +67,8 @@ export const ThreadCopyManifest = Schema.Struct({
   environmentId: EnvironmentId,
   project: Schema.Struct({ id: ProjectId, title: Schema.String }),
   repository: Schema.String,
+  projectEnvironmentId: BoatThreadCopy.fields.projectEnvironmentId,
+  source: BoatThreadCopy.fields.source,
   /** Null on a VM that has no thread, or could never write a copy. */
   thread: Schema.NullOr(
     Schema.Struct({

@@ -1,5 +1,8 @@
 import { CommandId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ATTACHMENT_UPLOAD_URL_TTL_MS } from "@t3tools/contracts/assets";
+import type { BoatConversation, BoatImportThreadInput } from "@t3tools/contracts/boat/threadMove";
+import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
+import { threadMoveMessageId } from "@t3tools/contracts/orchestratorMcp";
 import type { BoatKeptLaunch } from "@t3tools/contracts/boat/threadSend";
 import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -15,6 +18,7 @@ import { remapComposerContextAttachments } from "@t3tools/shared/composerContext
 import { findProviderModel, replaceHiddenModel } from "@t3tools/shared/listedModels";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triagePrompt";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -27,8 +31,16 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { attachmentRelativePath } from "../attachmentStore.ts";
 import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
-import type { BoatVmSession } from "./BoatThreadVms.ts";
-import { BASE_MISSING, COMMIT_MISSING, GITHUB_SILENT, takeLocalWork } from "./LocalWork.ts";
+import { quote, type BoatVmSession, type TransferVm } from "./BoatThreadVms.ts";
+import {
+  BASE_MISSING,
+  COMMIT_MISSING,
+  GITHUB_SILENT,
+  TRANSFER_TOO_LARGE,
+  takeLocalWork,
+} from "./LocalWork.ts";
+import * as ThreadTransfer from "./ThreadTransfer.ts";
+import { DELIVERY_SESSION_FILE } from "./ThreadVmImport.ts";
 import type { LocalWorkStart } from "./ThreadVmLocalWork.ts";
 import { uploadOf } from "./ThreadSendRecord.ts";
 import {
@@ -163,8 +175,14 @@ const clientHasThread = (client: VmClient, threadId: BoatKeptLaunch["threadId"])
 
 /** Whether the VM has the thread. A new thread carries its first message from the start. */
 export const hasThread = Effect.fn("ThreadDelivery.hasThread")(
-  function* (session: BoatVmSession, threadId: BoatKeptLaunch["threadId"]) {
-    return yield* clientHasThread(yield* connect(session), threadId);
+  function* (session: BoatVmSession, threadId: BoatKeptLaunch["threadId"], move: boolean) {
+    const client = yield* connect(session);
+    if (!move) return yield* clientHasThread(client, threadId);
+    const { state, continuation } = yield* client[BOAT_WS_METHODS.readThreadPresence]({
+      threadId,
+      checkMove: true,
+    }).pipe(Effect.timeout(CALL_TIMEOUT), Effect.catch(noAnswer));
+    return state === "here" && continuation === threadMoveMessageId(threadId);
   },
   Effect.scoped,
   Effect.catchDefect(noAnswer),
@@ -212,6 +230,8 @@ const upload = Effect.fn("ThreadDelivery.upload")(
 
 /** The local work of a message, as `takeLocalWork` needs it. */
 interface DeliveryLocalWork {
+  readonly prepared?: boolean;
+  readonly unborn?: boolean;
   readonly branch: string | null;
   readonly start: LocalWorkStart | null;
   readonly bundle: DeliveryFile | null;
@@ -222,16 +242,26 @@ interface DeliveryLocalWork {
 /** 507 is a full disk. Any other 5xx can come from Boat's proxy while the VM is away. */
 const refusesUpload = (status: number) => (status >= 400 && status < 500) || status === 507;
 
-const takeOnVm = Effect.fn("ThreadDelivery.takeOnVm")(function* (
-  session: BoatVmSession,
+export const takeOnVm = Effect.fn("ThreadDelivery.takeOnVm")(function* (
+  session: Pick<TransferVm, "run">,
   input: Parameters<typeof takeLocalWork>[0],
 ) {
-  const { exitCode, stderr, timedOut } = yield* session
-    .run(takeLocalWork(input))
+  const result = yield* session
+    .run(takeLocalWork(input), 180)
     .pipe(Effect.mapError(({ failure }) => new ThreadDeliveryError({ failure })));
+  if (!result) return yield* noAnswer(null);
+  const { exitCode, stdout, stderr, timedOut } = result;
   if (timedOut) return yield* new ThreadDeliveryError({ failure: { reason: "timed-out" } });
   if (exitCode === 0) return;
   yield* Effect.logWarning("A cloud VM did not take the local work", { exitCode });
+  if (exitCode === TRANSFER_TOO_LARGE) {
+    const match = /^transfer-too-large (\d+) (\d+)$/m.exec(stdout);
+    const bytes = Number(match?.[1]);
+    const maxBytes = Number(match?.[2]);
+    if (Number.isSafeInteger(bytes) && Number.isSafeInteger(maxBytes))
+      return yield* ThreadTransfer.failure("too-large", bytes, maxBytes);
+    return yield* noAnswer(null);
+  }
   if (exitCode === GITHUB_SILENT) {
     return yield* refused(
       "The cloud VM cannot reach GitHub, and needs it for this branch. Try again later.",
@@ -241,9 +271,35 @@ const takeOnVm = Effect.fn("ThreadDelivery.takeOnVm")(function* (
   if (exitCode === BASE_MISSING) return yield* notOnGitHub(input.base);
   return yield* refused(
     exitCode === COMMIT_MISSING
-      ? "GitHub did not give the cloud VM a commit that this branch builds on. Push the branch, then try again."
+      ? "GitHub could not supply a required commit. Refresh the checkout and try again."
       : `The cloud VM could not take the local work. ${stderr.trim().split("\n").at(-1)}`,
   );
+});
+
+const importOnVm = Effect.fn("ThreadDelivery.importOnVm")(function* (
+  client: VmClient,
+  session: BoatVmSession,
+  input: BoatImportThreadInput,
+  threadId: BoatKeptLaunch["threadId"],
+  beforeLaunch: Effect.Effect<void, ThreadDeliveryError> = Effect.void,
+) {
+  const registered = yield* session
+    .run(
+      `umask 077; printf %s ${quote(session.sessionId)} > "$HOME/.t3/userdata/${DELIVERY_SESSION_FILE}"`,
+    )
+    .pipe(Effect.mapError(({ failure }) => new ThreadDeliveryError({ failure })));
+  if (registered.exitCode !== 0 || registered.timedOut) return yield* noAnswer(null);
+  yield* beforeLaunch;
+  const confirmed = yield* client[BOAT_WS_METHODS.importThread](input).pipe(
+    Effect.timeout(LAUNCH_TIMEOUT),
+    Effect.catchTags({
+      BoatImportThreadError: ({ message }) => Effect.fail(refused(message)),
+      EnvironmentAuthorizationError: ({ message }) => Effect.fail(refused(message)),
+      RpcClientError: noAnswer,
+      TimeoutError: noAnswer,
+    }),
+  );
+  if (confirmed !== threadMoveMessageId(threadId)) return yield* noAnswer(null);
 });
 
 /**
@@ -255,13 +311,16 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
     readonly session: BoatVmSession;
     readonly projectId: ProjectId;
     readonly launch: BoatKeptLaunch;
+    readonly conversation?: BoatConversation;
     readonly driver: string | null;
     readonly files: ReadonlyArray<DeliveryFile>;
     /** Brings the source's settings to the VM, or notes that it did not work. */
     readonly handOverSettings: (client: VmClient) => Effect.Effect<void>;
     readonly localWork: DeliveryLocalWork;
     /** Runs just before the launch leaves, after which the VM may have it. */
-    readonly beforeLaunch: Effect.Effect<void, ThreadDeliveryError>;
+    readonly beforeLaunch: (
+      conversation?: BoatConversation,
+    ) => Effect.Effect<void, ThreadDeliveryError>;
   }) {
     const { localWork, projectId, session } = input;
     const { pullRequest, ...launch } = input.launch;
@@ -276,10 +335,25 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
           ...pullRequest,
         })
       : Effect.void;
-    if (yield* clientHasThread(client, launch.threadId)) return yield* link;
+    const existing = yield* clientHasThread(client, launch.threadId);
+    const { conversation } = input;
+    const plain = launch.workspaceStrategy.type === "root" && !!localWork.start;
+    const folder = plain ? localWork.start?.transfer : undefined;
+    if (plain && (!conversation || !folder)) return yield* ThreadTransfer.failure("snapshot-lost");
+    if (plain && !(yield* readVmConfig(client)).environment.capabilities.boatFolderMoves)
+      return yield* ThreadTransfer.failure("update-vm");
+    if (existing) {
+      if (!conversation) return yield* link;
+      return yield* importOnVm(
+        client,
+        session,
+        { projectId, conversation, baseRef: null, branch: null, ...(folder && { folder }) },
+        launch.threadId,
+      );
+    }
     const { workspaceStrategy } = launch;
     const baseRef = localWork.start ? (localWork.branch ?? localWork.start.commit) : session.branch;
-    if (baseRef === null) {
+    if (baseRef === null && workspaceStrategy.type === "worktree") {
       const asked = workspaceStrategy.baseRef ?? localWork.branch;
       return yield* asked === null
         ? refused("The project on the cloud VM has no branch checked out.")
@@ -318,32 +392,70 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
         }),
       );
     const attachments = yield* Effect.forEach(input.files, send);
-    if (localWork.start !== null || localWork.formerBranches !== null) {
+    if (
+      !localWork.prepared &&
+      baseRef !== null &&
+      (localWork.start !== null || localWork.formerBranches !== null)
+    ) {
       const bundle = localWork.bundle && (yield* send(localWork.bundle));
       yield* takeOnVm(session, {
         ...localWork,
+        plain,
+        ...(conversation && { branch: null }),
         formerBranches: localWork.formerBranches ?? [],
         threadId: launch.threadId,
         base: baseRef,
         bundleFile: bundle && attachmentRelativePath(bundle),
       });
     }
+    if (conversation) {
+      const resolved = { ...conversation, ...choice };
+      return yield* importOnVm(
+        client,
+        session,
+        {
+          projectId,
+          conversation: resolved,
+          ...(folder && { folder }),
+          baseRef: localWork.start ? null : baseRef,
+          branch: localWork.start
+            ? localWork.branch
+            : (session.branch?.replace(/^origin\//, "") ?? null),
+        },
+        launch.threadId,
+        input.beforeLaunch(resolved),
+      );
+    }
     const { context, ...message } = launch.initialMessage;
     const onVm = remapComposerContextAttachments(context, message.attachments, attachments);
-    yield* input.beforeLaunch;
+    // The playbook link in a triage draft points to a file on the project machine.
+    const text = isTriagePrompt(message.text)
+      ? replaceTriagePlaybookLink(
+          message.text,
+          (yield* client[WS_METHODS.serverPrepareTriage]({ client: {} }).pipe(
+            Effect.timeout(CALL_TIMEOUT),
+            Effect.catch(noAnswer),
+            Effect.catchDefect(noAnswer),
+          )).prompt,
+        )
+      : message.text;
+    yield* input.beforeLaunch();
     yield* client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
       ...launch,
       ...choice,
       projectId,
-      workspaceStrategy: {
-        ...workspaceStrategy,
-        baseRef,
-        // The local base has commits that GitHub's branch of the same name lacks.
-        startFromOrigin:
-          localWork.start === null &&
-          (workspaceStrategy.startFromOrigin ?? config.settings.newWorktreesStartFromOrigin),
-      },
-      initialMessage: { ...message, attachments, ...(onVm && { context: onVm }) },
+      workspaceStrategy:
+        workspaceStrategy.type === "root" || baseRef === null
+          ? { type: "root" }
+          : {
+              ...workspaceStrategy,
+              baseRef,
+              // The local base has commits that GitHub's branch of the same name lacks.
+              startFromOrigin:
+                localWork.start === null &&
+                (workspaceStrategy.startFromOrigin ?? config.settings.newWorktreesStartFromOrigin),
+            },
+      initialMessage: { ...message, text, attachments, ...(onVm && { context: onVm }) },
     }).pipe(
       Effect.timeout(LAUNCH_TIMEOUT),
       Effect.catchTags({

@@ -18,6 +18,10 @@ import { readUnknownAs } from "./unknown.ts";
  * and new files. Without what the user sent along with the thread. Ignored files only show in `leftOut`.
  */
 export const BoatThreadWork = Schema.Struct({
+  /** Identifies the commits and file tree in the summary, excluding what stayed on the VM. */
+  fingerprint: Schema.optionalKey(Schema.String),
+  /** Identifies the result of a direct fetch when the stop cannot include all the files. */
+  resultFingerprint: Schema.optionalKey(Schema.String),
   state: readUnknownAs(
     Schema.Literals([
       /** GitHub has all of the checkout's branch. `leftOut` can still have entries. */
@@ -53,9 +57,13 @@ export const BoatThreadWork = Schema.Struct({
     Schema.Struct({
       reason: readUnknownAs(
         Schema.Literals([
+          /** Files in a plain folder. */
+          "files",
           "too-large",
           /** Files with a merge conflict that is not resolved. */
           "conflict",
+          /** A merge that is not committed. Its files travel, and that they come from a merge does not. */
+          "merge",
           "submodule",
           /** A repository inside the checkout that is no submodule. */
           "nested-repository",
@@ -106,7 +114,9 @@ export const BoatThreadCopy = Schema.Struct({
   title: Schema.String,
   projectId: ProjectId,
   projectTitle: Schema.String,
-  /** `<owner>/<repository>` on GitHub. */
+  projectEnvironmentId: Schema.optionalKey(EnvironmentId),
+  source: Schema.optionalKey(Schema.Literals(["github", "empty", "files"])),
+  /** `<owner>/<repository>` on GitHub, empty for a folder. */
   repository: Schema.String,
   /** How the last run ended. `unfinished` waits for the user, a timer or a usage limit. */
   outcome: readUnknownAs(
