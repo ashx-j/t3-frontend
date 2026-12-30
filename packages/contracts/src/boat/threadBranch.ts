@@ -11,6 +11,7 @@ export const BoatThreadSource = Schema.Struct({
   projectId: ProjectId,
   /** Omitted for a project on the starter. */
   projectEnvironmentId: Schema.optionalKey(EnvironmentId),
+  diskKeptUntil: Schema.optionalKey(IsoDateTime),
   source: Schema.Literals(["github", "empty", "files"]),
   /** For a Git project sent as files. Absent for a plain folder. */
   baseCommit: Schema.optionalKey(Schema.String),
@@ -21,7 +22,7 @@ export type BoatThreadSource = typeof BoatThreadSource.Type;
 
 export const BoatServeThreadWorkInput = Schema.Struct({
   threadId: ThreadId,
-  mode: Schema.Literal("branch"),
+  mode: Schema.Literals(["branch", "folder"]),
 });
 export type BoatServeThreadWorkInput = typeof BoatServeThreadWorkInput.Type;
 
@@ -33,6 +34,7 @@ export const BoatGetThreadWorkInput = Schema.Struct({
    * branch there. Omit for a transfer to another machine.
    */
   destinationProjectId: Schema.optionalKey(ProjectId),
+  destinationHome: Schema.optionalKey(Schema.Literal(true)),
   repository: Schema.String,
 });
 export type BoatGetThreadWorkInput = typeof BoatGetThreadWorkInput.Type;
@@ -103,10 +105,22 @@ export type BoatGetThreadWorkResult = typeof BoatGetThreadWorkResult.Type;
 export const BoatTakeThreadWorkInput = Schema.Struct({ tryId: WorkTry.tryId });
 export type BoatTakeThreadWorkInput = typeof BoatTakeThreadWorkInput.Type;
 
-export const BoatTakeThreadWorkResult = Schema.Struct({
-  branch: BoatCreateThreadBranchResult.fields.branch,
-  created: BoatCreateThreadBranchResult.fields.created,
+export const BoatSkippedFiles = Schema.Struct({
+  count: NonNegativeInt,
+  paths: Schema.Array(Schema.String),
 });
+
+export const BoatTakeThreadWorkResult = Schema.Union([
+  Schema.Struct({
+    branch: BoatCreateThreadBranchResult.fields.branch,
+    created: BoatCreateThreadBranchResult.fields.created,
+  }),
+  Schema.Struct({
+    folder: Schema.String,
+    created: Schema.Boolean,
+    skipped: Schema.optionalKey(BoatSkippedFiles),
+  }),
+]);
 export type BoatTakeThreadWorkResult = typeof BoatTakeThreadWorkResult.Type;
 
 export const BoatThreadBranchFailure = readUnknownAs(
@@ -122,6 +136,8 @@ export const BoatThreadBranchFailure = readUnknownAs(
         "no-space",
         /** 100 branches have the name already, or somebody took it at the same moment. */
         "branch-exists",
+        "folder-exists",
+        "folder-write",
         "terminal-denied",
         "terminal-unavailable",
         "git-outdated",
@@ -175,6 +191,10 @@ export class BoatThreadBranchError extends Schema.TaggedError<BoatThreadBranchEr
         return "The cloud VM could not read its checkout.";
       case "no-space":
         return "The project's machine has too little free disk space.";
+      case "folder-exists":
+        return "This folder already exists.";
+      case "folder-write":
+        return "Could not create the folder on this machine.";
       case "branch-exists":
         return "The name of the branch is taken.";
       case "terminal-denied":

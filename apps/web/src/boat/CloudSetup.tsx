@@ -4,6 +4,7 @@ import {
   type CloudHost,
   cloudSetupStep,
 } from "@t3tools/client-runtime/boat/cloud-draft";
+import { localFolderHistoryText } from "@t3tools/client-runtime/boat/local-work";
 import {
   boatProblemText,
   boatTemplateFailureText,
@@ -224,7 +225,8 @@ export function useCloudSetup(
       : !known || known.unborn
         ? gt`Cloud sends local work from ${{ machine }}. Ignored files and changes to .env files stay there.`
         : gt`Cloud sends the branch and its commits from ${{ machine }}. Ignored files and uncommitted changes to .env files stay there.`;
-    return { ...notice(summary ? `${summary} · ${title}` : title), reason: null };
+    const history = known && localFolderHistoryText(known, m);
+    return { ...notice([summary, title, history].filter(Boolean).join(" · ")), reason: null };
   }
   if (!remote || !cloud.project) return null;
   return {

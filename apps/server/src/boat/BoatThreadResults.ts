@@ -10,7 +10,7 @@ import {
   type BoatThreadWorkTicket,
 } from "@t3tools/contracts/boat/threadBranch";
 import { BoatThreadVmError } from "@t3tools/contracts/boat/threadVm";
-import { branchResult, terminalResult, transferEnvironment } from "@t3tools/shared/boat/transfer";
+import { transferResult, terminalResult, transferEnvironment } from "@t3tools/shared/boat/transfer";
 import { branchNameFromTitle } from "@t3tools/shared/git";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -57,6 +57,7 @@ export class BoatThreadResults extends Context.Service<
     /** On the starter, for a project there. */
     readonly take: (
       input: BoatTakeThreadWorkInput,
+      canWriteFiles: boolean,
     ) => Effect.Effect<BoatTakeThreadWorkResult, BoatThreadBranchError>;
     /** On the VM. */
     readonly serve: (
@@ -66,15 +67,17 @@ export class BoatThreadResults extends Context.Service<
 >()("t3/boat/BoatThreadResults") {}
 
 /** Runs the script that other machines run in a terminal, so its limits hold here as well. */
-export const makeTakeBranch = Effect.gen(function* () {
+export const makeTakeWork = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
-  return Effect.fn("BoatThreadResults.takeBranch")(function* (
+  return Effect.fn("BoatThreadResults.takeWork")(function* (
     cwd: string,
     ticket: BoatThreadWorkTicket,
+    mode: BoatGetThreadWorkInput["mode"] = "branch",
+    inHome = false,
   ) {
-    const env = transferEnvironment({ ...ticket, mode: "branch" }, false);
+    const env = transferEnvironment({ ...ticket, mode, inHome }, false);
     if (!env) return yield* failed("not-accepted");
     const folder = yield* fs
       .makeTempDirectoryScoped({ directory: stateDir, prefix: "t3b-" })
@@ -91,10 +94,10 @@ export const makeTakeBranch = Effect.gen(function* () {
         ),
       })
       .pipe(
-        Effect.tapError((cause) => Effect.logWarning("Could not fetch a cloud branch", { cause })),
+        Effect.tapError((cause) => Effect.logWarning("Could not fetch cloud work", { cause })),
         Effect.mapError(() => failed("unknown")),
       );
-    const result = branchResult(terminalResult(stdout, "branch"));
+    const result = transferResult(terminalResult(stdout, mode));
     if (isBranchError(result)) return yield* result;
     return result;
   }, Effect.scoped);
@@ -108,24 +111,31 @@ const make = Effect.gen(function* () {
   const vms = yield* BoatThreadVms;
   const projects = yield* ProjectService.ProjectService;
   const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-  const takeBranch = yield* makeTakeBranch;
+  const takeWork = yield* makeTakeWork;
 
   /** By try. The VM drops one after as long. */
+  const { stateDir } = yield* ServerConfig.ServerConfig;
   const tickets = new Map<
     string,
-    { readonly cwd: string; readonly ticket: BoatThreadWorkTicket; readonly until: number }
+    {
+      readonly mode: BoatGetThreadWorkInput["mode"];
+      readonly inHome: boolean;
+      readonly cwd: string;
+      readonly ticket: BoatThreadWorkTicket;
+      readonly until: number;
+    }
   >();
 
   const serve = Effect.fn("BoatThreadResults.serve")(
-    function* ({ threadId }: BoatServeThreadWorkInput) {
-      if (!vm || !request || request.project.source === "empty")
+    function* ({ threadId, mode }: BoatServeThreadWorkInput) {
+      if (!vm || !request || (request.project.source === "empty" && mode !== "folder"))
         return yield* failed("project-not-found");
       const thread = (yield* vm.listThreads).find(
         ({ id, projectId }) => id === threadId && projectId === request.project.id,
       );
       if (!thread) return yield* failed("no-work");
       const { prepared, served } = yield* register((folder, result) =>
-        vm.readWork(thread, folder, null, result).pipe(
+        vm.readWork(thread, folder, null, result, mode).pipe(
           Effect.filterOrFail(
             ({ work }) => work.state !== "unreadable",
             () => failed("unreadable"),
@@ -136,7 +146,7 @@ const make = Effect.gen(function* () {
         served,
         title: thread.title,
         repository:
-          request.project.source === "files"
+          request.project.source === "files" || request.project.source === "empty"
             ? ""
             : request.project.repositoryUrl
                 .slice("https://github.com/".length)
@@ -164,15 +174,17 @@ const make = Effect.gen(function* () {
       mode,
       repository,
       destinationProjectId,
+      destinationHome,
     }: BoatGetThreadWorkInput) {
       const source = yield* sends.sourceOf(environmentId, threadId);
       if (!source) return yield* failed("project-not-found");
       if (
-        (!source.baseCommit && !repository) ||
-        (source.baseCommit &&
-          (repository !== "" ||
-            (destinationProjectId &&
-              (source.project || source.projectId !== destinationProjectId))))
+        (mode === "folder") !== !!source.folder ||
+        (!!destinationHome && (source.folder !== "home" || destinationProjectId)) ||
+        (repository === "") !== !!(source.baseCommit || source.folder) ||
+        (destinationProjectId &&
+          (source.folder === "home" ||
+            (!repository && (source.project || source.projectId !== destinationProjectId))))
       )
         return yield* failed("other-repository");
       const session = yield* vms.signIn({
@@ -183,13 +195,19 @@ const make = Effect.gen(function* () {
       });
       const client = yield* connect(session);
       const { environment } = yield* readVmConfig(client);
-      if (!environment.capabilities.boatThreadResults) return yield* failed("route-missing");
+      if (
+        !(mode === "folder"
+          ? environment.capabilities.boatFolderResults
+          : environment.capabilities.boatThreadResults)
+      )
+        return yield* failed("route-missing");
       const served = yield* client[BOAT_WS_METHODS.serveThreadWork]({ threadId, mode }).pipe(
         Effect.timeout(Duration.minutes(PREPARE_MINUTES)),
       );
       if (served.repository.toLowerCase() !== repository.toLowerCase())
         return yield* failed("other-repository");
       const { title, savedAt, endedAt, work } = served;
+      const slug = branchNameFromTitle(title) || "thread";
       return {
         savedAt,
         endedAt,
@@ -199,7 +217,10 @@ const make = Effect.gen(function* () {
           ...(source.baseCommit && { baseCommit: source.baseCommit }),
           ...(source.unbornFolder && { unbornFolder: source.unbornFolder }),
           url: `${session.address}${TRANSFER_PATH}/${served.served.tryId}`,
-          name: BRANCH_PREFIX + (branchNameFromTitle(title) || "thread"),
+          name:
+            mode === "folder"
+              ? `t3code-${slug}-${served.served.tryId.slice(7, 15)}`
+              : BRANCH_PREFIX + slug,
         },
       };
     },
@@ -214,12 +235,14 @@ const make = Effect.gen(function* () {
     input: BoatGetThreadWorkInput,
     canWrite: boolean,
   ) {
-    if (!input.destinationProjectId) return yield* prepare(input);
+    if (!input.destinationProjectId && !input.destinationHome) return yield* prepare(input);
     if (!canWrite) return yield* failed("write-denied");
-    const { workspaceRoot } = yield* projects.getById(input.destinationProjectId).pipe(
-      Effect.flatMap(Effect.fromOption),
-      Effect.mapError(() => failed("project-not-found")),
-    );
+    const { workspaceRoot } = input.destinationProjectId
+      ? yield* projects.getById(input.destinationProjectId).pipe(
+          Effect.flatMap(Effect.fromOption),
+          Effect.mapError(() => failed("project-not-found")),
+        )
+      : { workspaceRoot: stateDir };
     if (input.repository) {
       const repository = gitHubRepository(yield* enrichment.readRepositoryIdentity(workspaceRoot));
       if (repository?.toLowerCase() !== input.repository.toLowerCase())
@@ -230,16 +253,26 @@ const make = Effect.gen(function* () {
     for (const [tryId, { until }] of tickets) if (until < now) tickets.delete(tryId);
     if (prepared.ticket) {
       const { ticket } = prepared;
-      tickets.set(ticket.tryId, { cwd: workspaceRoot, ticket, until: now + TRANSFER_IDLE_MS });
+      tickets.set(ticket.tryId, {
+        mode: input.mode,
+        inHome: !!input.destinationHome,
+        cwd: workspaceRoot,
+        ticket,
+        until: now + TRANSFER_IDLE_MS,
+      });
     }
     return prepared;
   });
 
-  const take = Effect.fn("BoatThreadResults.take")(function* ({ tryId }: BoatTakeThreadWorkInput) {
+  const take = Effect.fn("BoatThreadResults.take")(function* (
+    { tryId }: BoatTakeThreadWorkInput,
+    canWriteFiles: boolean,
+  ) {
     const prepared = tickets.get(tryId);
     if (!prepared) return yield* failed("network");
+    if (prepared.mode === "folder" && !canWriteFiles) return yield* failed("write-denied");
     tickets.delete(tryId);
-    return yield* takeBranch(prepared.cwd, prepared.ticket);
+    return yield* takeWork(prepared.cwd, prepared.ticket, prepared.mode, prepared.inHome);
   });
   return BoatThreadResults.of({ get, take, serve });
 });

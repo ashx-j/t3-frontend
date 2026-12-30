@@ -153,6 +153,15 @@ export function useCloudHandoff(
   };
 }
 
+export function WorkingThreadNotice() {
+  const gt = useGT();
+  return (
+    <p className="text-warning-foreground text-sm">
+      {gt`This thread is working. Stop it or wait until it is done.`}
+    </p>
+  );
+}
+
 /** Cloud as a place that a started thread can move to. Null for a thread that cannot go there. */
 export function useCloudMove(
   threadRef: ScopedThreadRef,
@@ -298,11 +307,7 @@ export function useCloudMove(
           {retryError}
         </p>
       )}
-      {isIdle || card?.id ? null : (
-        <p className="text-warning-foreground">
-          {gt`This thread is working. Stop it or wait until it is done.`}
-        </p>
-      )}
+      {isIdle || card?.id ? null : <WorkingThreadNotice />}
       {hasOtherMove ? (
         <p className="text-warning-foreground">
           {gt`The move you cancelled may still start this thread in Cloud. Then there would be 2.`}

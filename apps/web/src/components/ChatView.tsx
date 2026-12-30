@@ -1624,15 +1624,14 @@ export default function ChatView(props: ChatViewProps) {
   const modelPickerLockedProvider = supportsProviderSwitchingViaHandoff ? null : lockedProvider;
   const pullRequestsCapabilityKnown = serverConfig !== null;
   const supportsPullRequests = serverConfig !== null;
-  const uploadEnvironmentId = starterId ?? environmentId;
-  const attachmentEnvironmentConfig =
-    environmentById.get(uploadEnvironmentId)?.serverConfig ?? null;
-  const attachmentUploadsCapabilityKnown = attachmentEnvironmentConfig !== null;
-  const supportsQuestionAttachments = attachmentEnvironmentConfig !== null;
-  const supportsAttachmentUploads = attachmentEnvironmentConfig !== null;
+  const composerEnvironmentId = starterId ?? environmentId;
+  const composerServerConfig = environmentById.get(composerEnvironmentId)?.serverConfig ?? null;
+  const attachmentUploadsCapabilityKnown = composerServerConfig !== null;
+  const supportsQuestionAttachments = composerServerConfig !== null;
+  const supportsAttachmentUploads = composerServerConfig !== null;
   const { maxFileAttachmentBytes, indirectRoute } = environmentFileUploadLimit(
-    attachmentEnvironmentConfig,
-    Option.getOrNull(usePreparedConnection(uploadEnvironmentId)),
+    composerServerConfig,
+    Option.getOrNull(usePreparedConnection(composerEnvironmentId)),
   );
   const hasSecuredKeys = useComposerDraftStore(
     (store) =>
@@ -1799,7 +1798,7 @@ export default function ChatView(props: ChatViewProps) {
     open: openUsageLimits,
     clearFor: clearUsageLimitsFor,
   } = useUsageLimitsPanel({
-    environmentId,
+    environmentId: composerEnvironmentId,
     providerEnvironmentId,
     threadKey: routeThreadKey,
     panelKey: usageLimitsKey,
@@ -1807,7 +1806,7 @@ export default function ChatView(props: ChatViewProps) {
     model: activeUsageModel,
     providerDriver: activeProviderStatus?.driver ?? null,
     providers: providerStatuses,
-    sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
+    sources: composerServerConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
   });
   // Updating a queued message saves `/usage-limits` as its text.
   const usageLimitsOffered = providerOffersUsageLimits && !queuedRunEdit.isEditing;
@@ -3712,7 +3711,7 @@ export default function ChatView(props: ChatViewProps) {
     onStartFromOriginChange,
     openProviderSetupStable,
   } = useComposerSelection({
-    environmentId,
+    environmentId: composerEnvironmentId,
     composerDraftTarget,
     draftThread,
     activeThread,
@@ -4400,7 +4399,7 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind stepRef={findStepRef} onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
-              environmentId={activeThread.environmentId}
+              environmentId={composerEnvironmentId}
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
@@ -4678,7 +4677,8 @@ export default function ChatView(props: ChatViewProps) {
                                 composerRef={composerRef}
                                 composerDraftTarget={composerDraftTarget}
                                 environmentId={environmentId}
-                                uploadEnvironmentId={uploadEnvironmentId}
+                                uploadEnvironmentId={composerEnvironmentId}
+                                providerEnvironmentId={composerEnvironmentId}
                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                                 supportsAttachmentUploads={supportsAttachmentUploads}
                                 supportsQuestionAttachments={supportsQuestionAttachments}
@@ -4769,7 +4769,7 @@ export default function ChatView(props: ChatViewProps) {
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
-                                providerCatalogKnown={serverConfig !== null}
+                                providerCatalogKnown={composerServerConfig !== null}
                                 activeProjectDefaultModelSelection={
                                   activeProjectDefaultModelSelection
                                 }
@@ -4923,6 +4923,7 @@ export default function ChatView(props: ChatViewProps) {
                                         trailing: (
                                           <ComposerContextPermissions
                                             environmentId={environmentId}
+                                            providerEnvironmentId={composerEnvironmentId}
                                             runtimeMode={runtimeMode}
                                             supportedRuntimeModes={draftSupportedRuntimeModes(
                                               activeProviderStatus?.supportedRuntimeModes,

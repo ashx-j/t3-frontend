@@ -165,7 +165,10 @@ export function takeLocalWork(input: {
           '  cd "$staging"',
           "  git init --quiet --initial-branch=t3-incoming",
           ...(input.projectFiles.plain
-            ? [`  echo '${plainFolderAttributes}' >.git/info/attributes`]
+            ? [
+                "  git config t3boat.plain true",
+                `  echo '${plainFolderAttributes}' >.git/info/attributes`,
+              ]
             : []),
           "fi",
         ]

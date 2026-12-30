@@ -52,6 +52,8 @@ export const BoatThreadWork = Schema.Struct({
   changedFiles: NonNegativeInt,
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
+  /** In a plain folder, the first few repositories whose files travel without their history. */
+  folderRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   /** What only the VM has. */
   leftOut: Schema.Array(
     Schema.Struct({
@@ -59,6 +61,7 @@ export const BoatThreadWork = Schema.Struct({
         Schema.Literals([
           /** Files in a plain folder. */
           "files",
+          "unreadable",
           "too-large",
           /** Files with a merge conflict that is not resolved. */
           "conflict",

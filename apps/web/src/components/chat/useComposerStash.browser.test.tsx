@@ -46,6 +46,7 @@ function queuedEditInput(
   const environmentId = EnvironmentId.make("stash-env");
   return {
     environmentId,
+    uploadEnvironmentId: environmentId,
     linkedEnvironments: new Map(),
     composerDraftTarget: target,
     promptRef,
@@ -244,7 +245,7 @@ it("keeps a stashed file that shares metadata with a draft file", async () => {
       removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
     },
   };
-  const environmentId = EnvironmentId.make("stash-env");
+  const environmentId = EnvironmentId.make("starter");
   const draftFile = {
     type: "file" as const,
     id: "draft-file",
@@ -274,7 +275,11 @@ it("keeps a stashed file that shares metadata with a draft file", async () => {
       },
     ],
   });
-  await using screen = await render(<RestoreHarness input={queuedEditInput(target, promptRef)} />);
+  await using screen = await render(
+    <RestoreHarness
+      input={{ ...queuedEditInput(target, promptRef), uploadEnvironmentId: environmentId }}
+    />,
+  );
 
   await act(() => {
     screen.container.querySelector("button")!.click();
@@ -283,7 +288,11 @@ it("keeps a stashed file that shares metadata with a draft file", async () => {
   await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toEqual([]));
   expect(useComposerDraftStore.getState().getComposerDraft(target)?.files).toEqual([
     draftFile,
-    expect.objectContaining({ id: "stashed-file", uploadedAttachmentId: "stashed-upload" }),
+    expect.objectContaining({
+      id: "stashed-file",
+      uploadedAttachmentId: "stashed-upload",
+      uploadEnvironmentId: environmentId,
+    }),
   ]);
 });
 

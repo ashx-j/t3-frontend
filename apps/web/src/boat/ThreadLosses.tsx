@@ -7,13 +7,19 @@ import {
   NO_LOSSES,
   otherLossTexts,
   type ThreadLosses as Losses,
+  workForDelete,
   workLossText,
 } from "@t3tools/client-runtime/boat/thread-delete";
 import {
+  folderHistoryText,
   hasAllWork,
   ignoredFilesText,
   threadWorkAction,
-  withoutLargeFiles,
+  retentionText,
+  leftOutText,
+  skippedFiles,
+  workAfterDownload,
+  threadWorkAmount,
 } from "@t3tools/client-runtime/boat/thread-work";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -30,7 +36,7 @@ import { boatEnvironment } from "../state/boat";
 import { environmentSnapshotAtom } from "../state/shell";
 import { sentThreads } from "../state/threads";
 import { waitForAtomValue } from "../state/waitForAtomValue";
-import { BranchButton, useBranch, useLiveWork, useWorkSource } from "./ThreadWorkLine";
+import { BranchButton, useBranch, useShownWork, useSource, useWorkSource } from "./ThreadWorkLine";
 import {
   arrivedThreadsAtom,
   copyAskedAtAtom,
@@ -140,8 +146,9 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
   const isOnVm = useAtomValue(isConnectedAtom(environmentId)) && !isGone;
   const copy = useAtomValue(threadSends.copyAtom(environmentId), (copied) => copied?.copy ?? null);
   const branch = useBranch(threadRef);
-  const live = useLiveWork(threadRef);
-  const source = useWorkSource(threadRef);
+  const origin = useWorkSource(threadRef);
+  const shown = workForDelete(useShownWork(threadRef), losses, isOnVm ? origin : null);
+  const source = useSource(shown);
   if (losses === null) {
     return (
       <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
@@ -151,26 +158,35 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
     );
   }
   const { isUncertain, work } = losses;
-  const amount = workLossText(losses, m);
-  const paths = fileLossPaths(losses);
+  const skipped = isUncertain ? null : skippedFiles(branch, shown);
+  const paths = skipped?.paths ?? fileLossPaths(losses);
   const ignored = work && ignoredFilesText(work, m);
-  const shown = isOnVm ? live : copy;
-  const offered =
-    shown !== null &&
-    threadWorkAction(shown, isOnVm && (shown.source !== "files" || !!live?.baseCommit)) === "branch"
-      ? shown
-      : null;
-  const savedIn =
-    !isUncertain && shown && branch && hasAllWork(branch, shown) ? branch.branch : null;
+  const history = work && folderHistoryText(work, m);
+  const amount = skipped
+    ? leftOutText(skipped, m)
+    : paths && work
+      ? threadWorkAmount(work, m)
+      : workLossText(losses, m);
+  const action = shown && threadWorkAction(shown, source ?? false);
+  const offered = action === "branch" || action === "folder" ? shown : null;
+  const savedIn = !isUncertain && shown && branch && hasAllWork(branch, shown) ? branch : null;
+  const retention = !savedIn && shown?.disk === "kept" && retentionText(origin, m);
   const others = otherLossTexts(
-    savedIn && work ? { ...losses, work: withoutLargeFiles(work) } : losses,
+    paths && work?.folderRepositories
+      ? { ...losses, work: null }
+      : (savedIn || paths) && work
+        ? { ...losses, work: workAfterDownload(work) }
+        : losses,
     m,
   );
-  const showBranch = amount !== null || savedIn !== null;
-  if (!showBranch && others.length === 0 && !isUncertain && ignored === null) return null;
+  const showBranch = amount !== null || savedIn !== null || offered !== null;
+  if (!showBranch && others.length === 0 && !isUncertain && !ignored && !history) return null;
   const heading = (
     <h3 className="font-medium text-muted-foreground text-xs">
-      {paths !== null || copy?.source === "empty" || shown?.source === "files" ? (
+      {paths !== null ||
+      shown?.source === "empty" ||
+      copy?.source === "empty" ||
+      shown?.source === "files" ? (
         gt`Only on the cloud machine`
       ) : isGone && amount !== null ? (
         <T>Not on GitHub</T>
@@ -181,33 +197,40 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
   );
   return (
     <section className="flex flex-col gap-1.5 text-sm">
-      {amount !== null && savedIn === null ? heading : null}
+      {(showBranch || (ignored && others.length === 0)) && savedIn === null ? heading : null}
       {showBranch ? (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 truncate">
-            {savedIn === null ? amount : gt`In your branch ${{ branch: savedIn }}`}
+          <span className="min-w-0 wrap-anywhere">
+            {savedIn === null
+              ? amount
+              : "folder" in savedIn
+                ? gt`Downloaded to ${{ place: savedIn.place }}`
+                : gt`In your branch ${{ branch: savedIn.branch }}`}
           </span>
           {offered ? <BranchButton shown={offered} isOutlined /> : null}
         </div>
+      ) : null}
+      {retention ? <p className="text-muted-foreground text-xs">{retention}</p> : null}
+      {!savedIn && paths && paths.length > 0 ? (
+        <p className="wrap-anywhere text-muted-foreground text-xs">
+          <bdi dir="ltr">{paths.join(", ")}</bdi>
+        </p>
       ) : null}
       {others.length > 0 ? (
         <>
           {amount === null || savedIn !== null ? heading : null}
           <ul className="flex flex-col gap-1">
             {others.map((text) => (
-              <li key={text}>{text}</li>
+              <li key={text} className="wrap-anywhere">
+                {text}
+              </li>
             ))}
           </ul>
-          {paths && paths.length > 0 ? (
-            <p className="wrap-anywhere text-muted-foreground text-xs">
-              <bdi dir="ltr">{paths.join(", ")}</bdi>
-            </p>
-          ) : null}
         </>
       ) : null}
       {amount !== null && isOnVm && offered === null ? (
         <p className="text-muted-foreground text-xs">
-          {source?.source === "files" || copy?.source === "files" ? (
+          {paths || source?.source === "files" || copy?.source === "files" ? (
             <T>Deleting the cloud machine also deletes this work.</T>
           ) : (
             <T>
@@ -225,6 +248,7 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
           )}
         </p>
       ) : null}
+      {history && <p className="wrap-anywhere text-muted-foreground text-xs">{history}</p>}
       {ignored ? (
         <p className="line-clamp-2 wrap-anywhere text-muted-foreground text-xs">{ignored}</p>
       ) : null}

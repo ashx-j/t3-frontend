@@ -425,6 +425,7 @@ function WindowKeyDownListener({ onKeyDown }: { onKeyDown: (event: KeyboardEvent
 
 export const ModelPickerContent = memo(function ModelPickerContent(props: {
   environmentId: EnvironmentId | null;
+  workspaceEnvironmentId?: EnvironmentId | null;
   /** Keeps the open provider tab's catalog fresh for this directory. */
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
@@ -573,7 +574,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     },
   );
   const { scanning: workspaceModelsScanning } = useProviderWorkspaceSnapshotRefresh({
-    environmentId: props.environmentId,
+    environmentId: props.workspaceEnvironmentId ?? props.environmentId,
     gitCwd: props.workspaceCwd ?? null,
     instanceId: selectedInstanceId === "favorites" ? undefined : selectedInstanceId,
   });

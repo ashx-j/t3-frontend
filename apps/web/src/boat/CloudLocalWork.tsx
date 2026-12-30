@@ -9,6 +9,7 @@ import {
   goesAlong,
   hasLocalWork,
   keepsChangesHere,
+  localFolderHistoryText,
   localWorkCount,
   localWorkText,
   type ProjectWork,
@@ -216,7 +217,8 @@ export function LeftBehind({
   const { ignoredFiles, ignoredPaths, lfsPaths, submodulePaths, more } =
     work?.leftBehind ?? NOTHING_LEFT;
   const shown = (count: number) => (more ? Math.min(MAX_NAMES, count) : count);
-  const isEmpty = !more && ignoredFiles + lfsPaths.length + submodulePaths.length === 0;
+  const history = work && localFolderHistoryText(work, m);
+  const isEmpty = !history && !more && ignoredFiles + lfsPaths.length + submodulePaths.length === 0;
   if (!children && !elsewhere && isEmpty) return null;
   return (
     <Section title={title}>
@@ -249,6 +251,7 @@ export function LeftBehind({
         paths={submodulePaths}
         total={shown(submodulePaths.length)}
       />
+      {history ? <p className="wrap-anywhere">{history}</p> : null}
       {more ? <p>{m(msg("Other files were also excluded."))}</p> : null}
     </Section>
   );

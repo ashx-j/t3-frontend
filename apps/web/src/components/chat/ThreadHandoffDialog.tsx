@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { CloudHandoff } from "@t3tools/client-runtime/boat/thread-move";
-import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
+import { defaultHandoffTarget, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -11,8 +11,9 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { useCloudMove } from "~/boat/CloudMove";
+import { useCloudMove, WorkingThreadNotice } from "~/boat/CloudMove";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useThreadShell } from "~/state/entities";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import {
@@ -89,6 +90,8 @@ function ThreadHandoffDialog({
   const chosen = toCloud
     ? undefined
     : defaultHandoffTarget(options, picked as EnvironmentId | null);
+  const thread = useThreadShell(threadRef);
+  const blocked = chosen !== undefined && thread !== null && !threadCanMoveNow(thread);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     threadRef,
@@ -219,6 +222,7 @@ function ThreadHandoffDialog({
             </RadioGroup>
           ) : null}
           {toCloud ? cloud.panel : project.picker}
+          {blocked ? <WorkingThreadNotice /> : null}
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={close}>
@@ -235,7 +239,9 @@ function ThreadHandoffDialog({
             disabled={
               toCloud
                 ? cloud.move === null
-                : chosen === undefined || (needsProject && !project.projectId && !project.clone)
+                : blocked ||
+                  chosen === undefined ||
+                  (needsProject && !project.projectId && !project.clone)
             }
           >
             {toCloud

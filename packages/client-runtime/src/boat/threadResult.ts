@@ -9,7 +9,7 @@ import type {
   ExecutionEnvironmentDescriptor,
   ScopedThreadRef,
 } from "@t3tools/contracts/environment";
-import { branchResult } from "@t3tools/shared/boat/transfer";
+import { transferResult } from "@t3tools/shared/boat/transfer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
@@ -27,6 +27,7 @@ import {
   type LiveThreadWork,
   liveThreadWork,
   olderWorkText,
+  resultMode,
   resultTargets,
   type ShownThreadWork,
   type ThreadBranch,
@@ -128,14 +129,18 @@ export function branchPlan(input: {
     isBranchError(attempt.error) &&
     ["not-accepted", "not-here-yet", "checkout-behind"].includes(attempt.error.failure.reason);
   const fetches = source !== null && !isFallback;
-  const keyOf = ({ hostId, project }: ThreadWorkTarget) => `${hostId}:${project.id}`;
+  const keyOf = ({ hostId, project }: ThreadWorkTarget) => `${hostId}:${project?.id ?? ""}`;
   const withCopy = new Map(copies.map((target) => [keyOf(target), target.copy]));
   const found = fetches
     ? resultTargets(source, projects, new Set([...machines.keys()].filter(isConnected)))
     : copies;
   const placed = found.map((target): BranchTarget => {
     const machine = machines.get(target.hostId)?.label ?? null;
-    const place = machine === null ? target.project.title : `${target.project.title} · ${machine}`;
+    const place = !target.project
+      ? (machine ?? target.hostId)
+      : machine === null
+        ? target.project.title
+        : `${target.project.title} · ${machine}`;
     const key = keyOf(target);
     const held = withCopy.get(key);
     const complete =
@@ -155,8 +160,10 @@ export function branchPlan(input: {
   });
   const targets = placed.map((target) => {
     const same = placed.filter(({ place }) => place === target.place);
-    if (same.length === 1) return target;
-    const end = pathEnds(same.map(({ project }) => project.workspaceRoot))[same.indexOf(target)];
+    if (same.length === 1 || !target.project) return target;
+    const end = pathEnds(same.map(({ project }) => project?.workspaceRoot ?? ""))[
+      same.indexOf(target)
+    ];
     return { ...target, place: `${target.place} · ${end}` };
   });
   const isComplete = hasAllWork(branch, shown);
@@ -166,9 +173,10 @@ export function branchPlan(input: {
     (isComplete ? targets.find(({ place }) => place === branch?.place) : undefined) ??
     targets[0];
   const copy = target?.copy ?? null;
-  const home = source && (source.projectEnvironmentId ?? source.starterId);
+  const home =
+    source && source.source !== "empty" && (source.projectEnvironmentId ?? source.starterId);
   const isAtHome = (candidate: ThreadWorkTarget) =>
-    candidate.hostId === home && candidate.project.id === source?.projectId;
+    candidate.hostId === home && candidate.project?.id === source?.projectId;
   const homeMachine = home && machines.get(home);
   return {
     copy,
@@ -186,7 +194,11 @@ export function branchPlan(input: {
     /** The machine of the original project while it is not connected. */
     away: fetches && homeMachine && !homeMachine.isConnected ? homeMachine.label : null,
     /** Whether the original project is gone, or this client does not know its machine. */
-    isHomeless: fetches && !(homeMachine && !homeMachine.isConnected) && !targets.some(isAtHome),
+    isHomeless:
+      fetches &&
+      source?.source !== "empty" &&
+      !(homeMachine && !homeMachine.isConnected) &&
+      !targets.some(isAtHome),
   };
 }
 
@@ -200,6 +212,7 @@ export const makeThreadBranch = Effect.fn("Boat.makeThreadBranch")(function* (in
   readonly target: BranchTarget;
   readonly environment: ExecutionEnvironmentDescriptor | undefined;
   readonly session: AuthSessionState | null;
+  readonly homeCwd?: string | undefined;
   readonly agreed?: PreparedWork;
   readonly setAttempt: (attempt: BranchAttempt) => void;
 }) {
@@ -209,10 +222,16 @@ export const makeThreadBranch = Effect.fn("Boat.makeThreadBranch")(function* (in
   const fail = (reason: "network" | "terminal-denied" | "path-too-long" | "terminal-unavailable") =>
     new BoatThreadBranchError({ failure: { reason } });
 
+  let latest = shown;
   const fetch = Effect.fnUntraced(function* (source: ThreadWorkSource) {
     const { repository, starterId } = source;
     const isStarter = hostId === starterId;
-    const machine = projectMachine(project, input.environment, input.session);
+    const mode = resultMode(source);
+    const machine = projectMachine(
+      project ?? (input.homeCwd ? { workspaceRoot: input.homeCwd } : null),
+      input.environment,
+      input.session,
+    );
     if (!isStarter) {
       if (typeof machine === "string")
         return yield* fail(machine === "permission" ? "terminal-denied" : "network");
@@ -225,8 +244,9 @@ export const makeThreadBranch = Effect.fn("Boat.makeThreadBranch")(function* (in
         environmentId,
         threadId,
         repository,
-        mode: "branch",
-        ...(isStarter && { destinationProjectId: project.id }),
+        mode,
+        ...(isStarter &&
+          (project ? { destinationProjectId: project.id } : { destinationHome: true as const })),
       }));
     const { savedAt, ticket, work } = prepared;
     if (ticket === null) {
@@ -242,28 +262,42 @@ export const makeThreadBranch = Effect.fn("Boat.makeThreadBranch")(function* (in
     const branch =
       isStarter || typeof machine === "string"
         ? yield* runEnvironmentRpcCommand(starterId, BOAT_WS_METHODS.takeThreadWork, { tryId })
-        : branchResult(
+        : transferResult(
             yield* runMachineTransfer(hostId, {
               threadId,
               tryId,
               cwd: machine.cwd,
               os: machine.os,
               serverVersion: machine.serverVersion,
-              action: { mode: "branch", ...ticket },
+              action: { ...ticket, mode, inHome: project === null },
             }),
           );
     if (isBranchError(branch)) return yield* branch;
+    if ("folder" in branch) {
+      latest = {
+        environmentId,
+        threadId,
+        repository,
+        source: source.source,
+        disk: "kept",
+        savedAt: null,
+        work,
+        endedAt: prepared.endedAt,
+      };
+    }
     const fingerprint = work.resultFingerprint ?? work.fingerprint;
     return { ...branch, savedAt, ...(fingerprint && { fingerprint }) };
   });
 
-  const useCopy = runEnvironmentRpcCommand(hostId, BOAT_WS_METHODS.createThreadBranch, {
-    environmentId,
-    threadId,
-    projectId: project.id,
-    ...(source &&
-      target.copy?.work.fingerprint && { expectedFingerprint: target.copy.work.fingerprint }),
-  });
+  const useCopy = project
+    ? runEnvironmentRpcCommand(hostId, BOAT_WS_METHODS.createThreadBranch, {
+        environmentId,
+        threadId,
+        projectId: project.id,
+        ...(source &&
+          target.copy?.work.fingerprint && { expectedFingerprint: target.copy.work.fingerprint }),
+      })
+    : Effect.fail(fail("network"));
 
   setAttempt({ state: "preparing", shown });
   const fromCopy = source === null || target.copy !== null;
@@ -276,7 +310,7 @@ export const makeThreadBranch = Effect.fn("Boat.makeThreadBranch")(function* (in
     Effect.onInterrupt(() => Effect.sync(() => setAttempt({ state: "idle" }))),
   );
   if (made === null) return null;
-  setAttempt({ state: "done", shown });
+  setAttempt({ state: "done", shown: latest });
   return { ...made, threadId, place } satisfies ThreadBranch;
 });
 
@@ -315,7 +349,14 @@ export function createThreadWorkAtoms(input: {
           ({ environmentId, threadId }) =>
             environmentId === ref.environmentId && threadId === ref.threadId,
         );
-        if (source?.source === "files") return { ...source, repository: "", starterId };
+        if (source?.source === "files" || source?.source === "empty") {
+          if (
+            resultMode(source) === "folder" &&
+            !get(input.descriptorAtom(starterId))?.capabilities.boatFolderResults
+          )
+            return { ...source, repository: "", starterId, canDownload: false };
+          return { ...source, repository: "", starterId };
+        }
         if (source?.source === "github" && source.repository) {
           return { ...source, repository: source.repository, starterId };
         }
@@ -345,11 +386,11 @@ export function createThreadWorkAtoms(input: {
     return Atom.make((get): ShownThreadWork | null => {
       if (ref === null) return null;
       const attempt = get(attemptAtom(ref.threadId));
-      return (
-        get(input.shownCopyAtom(ref)) ??
-        get(liveAtom(key)) ??
-        (attempt.state === "idle" ? null : attempt.shown)
-      );
+      const current = get(input.shownCopyAtom(ref)) ?? get(liveAtom(key));
+      if (attempt.state === "idle") return current;
+      if (attempt.state === "done" && !current?.work)
+        return get(input.isConnectedAtom(ref.environmentId)) ? current : attempt.shown;
+      return current ?? attempt.shown;
     });
   });
   // Without the rest of the object, because the key of one with a `projectId` names the project.

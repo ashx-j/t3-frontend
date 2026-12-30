@@ -18,7 +18,14 @@ import { boatProblemText } from "../state/boat.ts";
 import { askedLongAgoAt, isNewerThanCopy } from "./threadCopies.ts";
 import { threadVmErrorText } from "./threadSends.ts";
 import { HOST_PROBLEMS } from "./threadVmSleep.ts";
-import { branchAmount, leftOutText, namedLeftOut, threadWorkAmount } from "./threadWork.ts";
+import {
+  type ShownThreadWork,
+  type ThreadWorkSource,
+  branchAmount,
+  leftOutText,
+  namedLeftOut,
+  threadWorkAmount,
+} from "./threadWork.ts";
 
 const isDeleteError = Schema.is(BoatDeleteThreadError);
 const isThreadVmError = Schema.is(BoatThreadVmError);
@@ -112,11 +119,25 @@ export function lossesOfVm(
   };
 }
 
+/** During a turn only the delete question asks the VM for a fresh count. */
+export function workForDelete(
+  shown: ShownThreadWork | null,
+  losses: ThreadLosses | null,
+  live: ThreadWorkSource | null,
+): ShownThreadWork | null {
+  if (!losses?.work) return shown?.work === null ? shown : null;
+  if (live) return { ...live, disk: "kept", savedAt: null, endedAt: null, work: losses.work };
+  return shown && { ...shown, work: losses.work };
+}
+
 /** Whether the user has to hear of something before the delete. */
 export const hasLosses = ({ isUncertain, otherThreads, work }: ThreadLosses) =>
   isUncertain ||
   otherThreads !== 0 ||
-  (work !== null && (work.state !== "none" || threadWorkAmount(work) !== null));
+  (work !== null &&
+    (work.state !== "none" ||
+      threadWorkAmount(work) !== null ||
+      !!work.folderRepositories?.length));
 
 /** An empty list still identifies a plain folder when the client cannot see file names. */
 export function fileLossPaths({ work }: ThreadLosses) {

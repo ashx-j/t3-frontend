@@ -104,6 +104,7 @@ export const makeThreadVmThreads = Effect.fn("ThreadVmThreads.make")(function* (
       folder: string | null,
       previous: ThreadWorkPack.PackedWork | null,
       result?: string,
+      mode?: "branch" | "folder",
     ) {
       const { id, projectId, worktreePath } = thread;
       const plain = request.project.source === "empty" && projectId === request.project.id;
@@ -114,7 +115,11 @@ export const makeThreadVmThreads = Effect.fn("ThreadVmThreads.make")(function* (
       if (cwd === null) return ThreadWorkPack.unreadableWork("no-checkout");
       return yield* pack({
         cwd,
-        plain,
+        plain:
+          plain ||
+          mode === "folder" ||
+          (request.project.source === "files" &&
+            (yield* find(cwd, ["config", "--local", "--bool", "t3boat.plain"])) === "true"),
         threadId: id,
         folder: request.project.source === "files" && !result ? null : folder,
         previous,

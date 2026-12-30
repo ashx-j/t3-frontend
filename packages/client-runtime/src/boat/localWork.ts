@@ -194,6 +194,15 @@ export function localWorkText(
       );
 }
 
+export function localFolderHistoryText(work: BoatLocalWork, resolve: M = mSource) {
+  const paths = work.folderRepositories;
+  return paths?.length
+    ? resolve(
+        msg`Git history stays on your machine for these folders: ${{ paths: paths.join(", ") }}`,
+      )
+    : null;
+}
+
 export function sentFolderText(count: number, isMove: boolean, resolve: M = mSource) {
   const amount = resolve(
     msg`${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}`,

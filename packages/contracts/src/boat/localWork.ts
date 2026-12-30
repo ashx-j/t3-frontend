@@ -24,6 +24,7 @@ export type BoatReadLocalWorkInput = typeof BoatReadLocalWorkInput.Type;
 export const BoatLocalWork = Schema.Struct({
   unborn: Schema.optionalKey(Schema.Boolean),
   folder: Schema.optionalKey(Schema.Struct({ files: NonNegativeInt, bytes: NonNegativeInt })),
+  folderRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   commits: NonNegativeInt,
   /**
    * The folder that has the base checked out, whose files the rest is about. Null when none has, and

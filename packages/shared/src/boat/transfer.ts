@@ -1,5 +1,14 @@
-import { BoatThreadBranchError } from "@t3tools/contracts/boat/threadBranch";
-import { commonScript, sendRestScript, sendScript, takeScript } from "./transferScripts.ts";
+import {
+  BoatThreadBranchError,
+  type BoatTakeThreadWorkResult,
+} from "@t3tools/contracts/boat/threadBranch";
+import {
+  commonScript,
+  sendRestScript,
+  sendScript,
+  takeFolderScript,
+  takeScript,
+} from "./transferScripts.ts";
 
 interface TransferRemote {
   readonly url: string;
@@ -18,6 +27,7 @@ export type TransferAction =
     })
   | (TransferRemote & {
       readonly mode: "branch" | "folder";
+      readonly inHome?: boolean;
       readonly baseCommit?: string;
       readonly unbornFolder?: string;
       readonly name: string;
@@ -36,7 +46,8 @@ export function transferEnvironment(action: TransferAction, windows: boolean) {
     T3B_FOLDER: "folder" in action ? (action.folder ?? "") : "",
     T3B_COMMON: commonScript,
     T3B_ACTION: isSend ? sendScript : takeScript,
-    T3B_REST: isSend ? sendRestScript : "",
+    T3B_REST: isSend ? sendRestScript : action.mode === "folder" ? takeFolderScript : "",
+    T3B_HOME: "inHome" in action && action.inHome ? "1" : "0",
     T3B_MODE: action.mode,
     T3B_FILES: action.mode === "send" && !action.includeUncommitted ? "0" : "1",
     T3B_GITHUB: action.mode === "send" && action.canUseGitHub ? "1" : "0",
@@ -76,6 +87,11 @@ export function transferEnvironment(action: TransferAction, windows: boolean) {
     : null;
 }
 
+function decodeHex(hex: string) {
+  const bytes = Uint8Array.from(hex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
+  return new TextDecoder().decode(bytes);
+}
+
 export function terminalResult(text: string, mode: TransferAction["mode"]) {
   const version = /git version (\d+)\.(\d+)/.exec(text);
   if (!version && !text.includes("T3B:started!")) return { status: "git-missing" } as const;
@@ -94,17 +110,24 @@ export function terminalResult(text: string, mode: TransferAction["mode"]) {
     if (count)
       return { status: "count", files: Number(count[1]), bytes: Number(count[2]) } as const;
   }
-  if (mode === "branch") {
-    const [, hex, created] = /T3B:branch:((?:[0-9a-f]{2})+):([01])!/.exec(text) ?? [];
-    if (hex) {
-      const bytes = Uint8Array.from(hex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
-      const branch = new TextDecoder().decode(bytes);
-      return { status: "branch", branch, created: created === "1" } as const;
+  if (mode === "folder") {
+    const [, count, paths, folder] =
+      /T3B:folder:(\d+):((?:[0-9a-f]{2})*):((?:[0-9a-f]{2})+)!/.exec(text) ?? [];
+    if (folder && count && paths !== undefined) {
+      return {
+        status: "folder",
+        folder: decodeHex(folder),
+        ...(Number(count) > 0 && {
+          skipped: { count: Number(count), paths: decodeHex(paths).split("\n").filter(Boolean) },
+        }),
+      } as const;
     }
   }
-  return text.includes("T3B:taken!")
-    ? ({ status: "taken" } as const)
-    : ({ status: "failed" } as const);
+  if (mode === "branch") {
+    const [, hex, created] = /T3B:branch:((?:[0-9a-f]{2})+):([01])!/.exec(text) ?? [];
+    if (hex) return { status: "branch", branch: decodeHex(hex), created: created === "1" } as const;
+  }
+  return { status: "failed" } as const;
 }
 
 /** By the script's refusal, or by how the terminal ended. */
@@ -114,6 +137,9 @@ const REASONS: Readonly<
   "other-repository": "other-repository",
   "checkout-behind": "checkout-behind",
   "branch-exists": "branch-exists",
+  "folder-exists": "folder-exists",
+  "folder-write": "folder-write",
+  "invalid-name": "not-accepted",
   "partial-clone": "partial-clone",
   "no-space": "no-space",
   "invalid-result": "not-accepted",
@@ -126,9 +152,15 @@ const REASONS: Readonly<
   "path-too-long": "path-too-long",
 };
 
-export function branchResult(
+export function transferResult(
   answer: ReturnType<typeof terminalResult> | { readonly status: "path-too-long" },
-) {
+): BoatTakeThreadWorkResult | BoatThreadBranchError {
+  if (answer.status === "folder")
+    return {
+      folder: answer.folder,
+      created: true,
+      ...(answer.skipped && { skipped: answer.skipped }),
+    };
   if (answer.status === "branch") return { branch: answer.branch, created: answer.created };
   return new BoatThreadBranchError({
     failure: {

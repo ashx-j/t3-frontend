@@ -32,7 +32,7 @@ export const failure = (transferProblem: string, bytes?: number, maxBytes?: numb
 
 const isSubdirectory = Schema.is(BoatCheckoutSubdirectory);
 const NAMED =
-  "/^stayed=/p; /^branch=/p; /^ignored=/p; /^secret=/p; /^nested=/p; /^case=/p; /^lfs=/p";
+  "/^stayed=/p; /^branch=/p; /^ignored=/p; /^secret=/p; /^nested=/p; /^history=/p; /^case=/p; /^lfs=/p";
 
 function check(id: string, hash?: string, retire = false) {
   if (!TransferIdPattern.test(id)) throw new Error("Invalid transfer id");
@@ -96,12 +96,14 @@ export function parse(stdout: string) {
   const ignoredPaths = paths(/^(ignored|secret|case)=/);
   const lfsPaths = paths(/^lfs=/);
   const submodulePaths = paths(/^nested=/);
+  const folderRepositories = paths(/^history=/);
   const listed = ignoredPaths.length + lfsPaths.length + submodulePaths.length;
   const files = number("files");
   const bytes = number("fileBytes");
   const work: BoatLocalWork = {
     ...(field("kind") === "unborn" && { unborn: true }),
     ...(files !== undefined && bytes !== undefined && { folder: { files, bytes } }),
+    ...(folderRepositories.length > 0 && { folderRepositories }),
     commits: number("commits") ?? 0,
     changedFiles: number("changes") ?? 0,
     checkout: null,

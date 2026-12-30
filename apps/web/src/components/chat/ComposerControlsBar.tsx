@@ -209,7 +209,9 @@ export function ComposerControlsBar(props: {
   const rememberModelOptions = useComposerDraftStore((store) => store.rememberModelOptions);
   const projects = useProjects();
   const projectRef =
-    props.projectId === null ? null : { environmentId, projectId: props.projectId };
+    props.projectId === null
+      ? null
+      : { environmentId: routeThreadRef.environmentId, projectId: props.projectId };
   // A cloud thread's project is a copy on its own machine, so its levels belong to the user's project.
   const effortProject = projectRef && (newThreadHomeRef(projectRef, projects) ?? projectRef);
   const projectEffortLevels = useProjectEffortLevels(effortProject);
@@ -284,6 +286,7 @@ export function ComposerControlsBar(props: {
   const composerModelPicker = (
     <ComposerModelPicker
       environmentId={environmentId}
+      workspaceEnvironmentId={routeThreadRef.environmentId}
       workspaceCwd={props.workspaceCwd}
       compact={false}
       isComposerOwned

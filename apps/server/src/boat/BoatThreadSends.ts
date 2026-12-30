@@ -75,6 +75,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as AgentFiles from "./AgentFiles.ts";
+import { diskKeptUntilOf } from "./ThreadCopyRecord.ts";
 import * as BoatThreadVms from "./BoatThreadVms.ts";
 import * as LocalWork from "./LocalWork.ts";
 import * as ThreadTransfer from "./ThreadTransfer.ts";
@@ -197,7 +198,11 @@ export class BoatThreadSends extends Context.Service<
       environmentId: EnvironmentId,
       threadId: ThreadId,
     ) => Effect.Effect<
-      | (BoatStartThreadVmInput & { readonly baseCommit?: string; readonly unbornFolder?: string })
+      | (BoatStartThreadVmInput & {
+          readonly folder?: "home" | "sibling";
+          readonly baseCommit?: string;
+          readonly unbornFolder?: string;
+        })
       | null
     >;
     /** The thread that this server started the VM for. Null when it does not know of one. */
@@ -1807,11 +1812,17 @@ const make = Effect.gen(function* () {
                   source,
                   checkout,
                 } = record;
+                const sandbox = onBoat?.sandboxes.get(environmentId);
+                const diskKeptUntil =
+                  sandbox &&
+                  BoatThreadVms.powerOf(sandbox) === "asleep" &&
+                  diskKeptUntilOf(sandbox);
                 return [
                   {
                     environmentId,
                     threadId,
                     projectId,
+                    ...(diskKeptUntil && { diskKeptUntil }),
                     source: source ?? "github",
                     ...(projectEnvironmentId && { projectEnvironmentId }),
                     ...(record.files && !record.files.plain && { baseCommit: record.files.commit }),
@@ -1968,12 +1979,27 @@ const make = Effect.gen(function* () {
       const record = yield* current(threadId);
       if (record?.state.phase !== "sent" || record.environmentId !== environmentId) return null;
       const { projectId, projectEnvironmentId, projectTitle, checkout } = record;
-      if (record.files) {
-        if (record.files.plain) return null;
+      if (record.source === "empty") {
         return {
           environmentId,
           projectId,
-          baseCommit: record.files.commit,
+          folder: "home" as const,
+          ...(projectTitle && {
+            project: {
+              source: "empty" as const,
+              title: projectTitle,
+              ...(projectEnvironmentId && { environmentId: projectEnvironmentId }),
+            },
+          }),
+        };
+      }
+      if (record.files) {
+        return {
+          environmentId,
+          projectId,
+          ...(record.files.plain
+            ? { folder: "sibling" as const }
+            : { baseCommit: record.files.commit }),
           ...(record.files.unbornFolder && { unbornFolder: record.files.unbornFolder }),
           ...(projectTitle && {
             project: {

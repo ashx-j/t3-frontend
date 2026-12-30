@@ -552,6 +552,11 @@ const make = Effect.gen(function* () {
     const summary = {
       ...work,
       branch: work.branch && shown(work.branch, MAX_TITLE_LENGTH),
+      ...(work.folderRepositories && {
+        folderRepositories: work.folderRepositories
+          .slice(0, NAMED_PATHS)
+          .map((name) => shown(name, MAX_PATH_CHARS)),
+      }),
       leftOut: work.leftOut.slice(0, MAX_LEFT_OUT).map((entry) => ({
         ...entry,
         paths: entry.paths.slice(0, NAMED_PATHS).map((name) => shown(name, MAX_PATH_CHARS)),
