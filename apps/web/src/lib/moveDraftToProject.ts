@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
-import { isCloudProject, putToolCheckInCloud } from "../boat/pickCloud";
+import { putDraftInCloud } from "../boat/pickCloud";
 import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
@@ -25,7 +25,7 @@ import { seedDraftModelSelection } from "./seedDraftModelSelection";
 
 /**
  * Moves an unsent draft with content, preparing images, pending keys or active dictation to
- * `project`. For an empty draft with none of these, the caller should open the project's own
+ * `project`. For an empty non-cloud draft with none of these, the caller should open the project's own
  * draft to avoid replacing it and stranding browser tabs on it.
  */
 export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject): boolean {
@@ -37,7 +37,8 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     session.promotedTo != null ||
     (session.environmentId !== project.environmentId &&
       pastedSecretReferenceFiles(draft?.prompt ?? "").length > 0) ||
-    (!composerDraftHasUserContent(draft) &&
+    (!session.cloud &&
+      !composerDraftHasUserContent(draft) &&
       countPreparingComposerImages(composerTargetKey(draftId)) === 0 &&
       !hasPendingKeys(composerTargetKey(draftId)) &&
       !hasActiveVoiceInput(composerTargetKey(draftId)))
@@ -68,13 +69,15 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     );
   }
   seedDraftModelSelection(draftId, projectRef);
-  // It says nothing useful about the user's own machine.
   if (
-    session.cloud?.host.environmentId === project.environmentId &&
-    isToolCheck(draft?.prompt ?? "") &&
-    isCloudProject(project)
+    session.cloud &&
+    (session.environmentId !== project.environmentId || session.projectId !== project.id)
   ) {
-    putToolCheckInCloud(draftId, projectRef);
+    putDraftInCloud(
+      draftId,
+      project,
+      isToolCheck(draft?.prompt ?? "") ? { localWork: "none" } : {},
+    );
   }
   return true;
 }

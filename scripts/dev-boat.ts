@@ -160,6 +160,8 @@ const startDevBoat = Effect.fn("devBoat.start")(function* (input: {
   readonly startSeconds: number;
   readonly templateVersion: string;
   readonly withoutTemplate: boolean;
+  readonly withoutSetup: boolean;
+  readonly withoutProject: boolean;
   readonly idleSeconds: number;
   readonly waitingSeconds: number;
 }) {
@@ -223,7 +225,7 @@ T3_BOAT_WAITING_STOP_SECONDS=${input.waitingSeconds}
     startSeconds: input.startSeconds,
     stopSeconds: 1,
   }).pipe(Effect.forkScoped);
-  if (!input.withoutTemplate) {
+  if (!input.withoutTemplate && !input.withoutSetup) {
     yield* prepareTemplate({
       apiUrl,
       homes: path.join(boatDirectory, "sandboxes"),
@@ -234,7 +236,7 @@ T3_BOAT_WAITING_STOP_SECONDS=${input.waitingSeconds}
     });
   }
 
-  if (!(yield* fs.exists(path.join(project, ".git")))) {
+  if (!input.withoutProject && !(yield* fs.exists(path.join(project, ".git")))) {
     yield* run("git", ["clone", "--quiet", input.repositoryUrl, project]);
   }
   const settings = path.join(t3Home, "userdata", "settings.json");
@@ -242,11 +244,15 @@ T3_BOAT_WAITING_STOP_SECONDS=${input.waitingSeconds}
     // The server moves the key into its secret store when it starts.
     const contents = yield* encodeJson({
       ...REPLAY_ONLY_SETTINGS,
-      boat: { apiKey: KEY },
+      ...(!input.withoutSetup && { boat: { apiKey: KEY } }),
     });
     yield* fs.writeFileString(settings, contents, { mode: 0o600 });
     const entry = path.join(checkout, "apps/server/src/bin.ts");
-    yield* run(node, [entry, "project", "add", project, "--base-dir", t3Home], { env: inherited });
+    if (!input.withoutProject) {
+      yield* run(node, [entry, "project", "add", project, "--base-dir", t3Home], {
+        env: inherited,
+      });
+    }
   }
 
   const dev = yield* spawner.spawn(
@@ -316,6 +322,16 @@ const command = Command.make(
     templateVersion: Flag.String("template-version").pipe(
       Flag.withDescription("The version on the template. Another one shows it as outdated."),
       Flag.withDefault(serverPackage.version),
+    ),
+    withoutProject: Flag.Boolean("without-project").pipe(
+      Flag.withDescription(
+        "Skip the starter's clone and project for testing remote projects and No project.",
+      ),
+      Flag.withDefault(false),
+    ),
+    withoutSetup: Flag.Boolean("without-setup").pipe(
+      Flag.withDescription("Start without a Boat key or a template."),
+      Flag.withDefault(false),
     ),
     withoutTemplate: Flag.Boolean("without-template").pipe(
       Flag.withDescription("Start without a template, to set one up in Settings > Cloud."),

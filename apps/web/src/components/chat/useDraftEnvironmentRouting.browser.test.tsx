@@ -310,6 +310,7 @@ function RoutingProbe({ input, onPrepared }: HarnessProps) {
       ))}
       <span>{draft?.environmentId}</span>
       <button onClick={routing.onAutoEnvironmentStable}>Auto balance</button>
+      <button onClick={routing.cancelPendingEnvironmentChange}>Cancel switch</button>
       <button
         disabled={routing.isEnvironmentChanging}
         onClick={async () => {
@@ -576,6 +577,17 @@ it.each([
     envMode: "worktree",
     branch: expected,
   });
+});
+
+it("ignores the result of a machine switch cancelled while the workspace was loading", async () => {
+  const { a, b, draftId, input, store } = fanoutSetup();
+  const resolveFile = holdProjectFile();
+  await using screen = await render(<Harness input={{ ...input, automaticEnvironment: false }} />);
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await vi.waitFor(() => expect(resources.getProjectFileQueryAtom).toHaveBeenCalled());
+  await screen.getByRole("button", { name: "Cancel switch" }).click();
+  await act(async () => resolveFile('{"defaultThreadEnvMode":"worktree"}'));
+  expect(store.getDraftSession(draftId)?.environmentId).toBe(a);
 });
 
 it("keeps the selected models when the draft switches machine by hand", async () => {

@@ -88,7 +88,9 @@ export function draftSupportedRuntimeModes(
 export function draftRuntimeModeLimitsInstance<InstanceId extends string>(
   activeInstanceId: InstanceId | undefined,
   multipleModelSelections: ReadonlyArray<{ readonly instanceId: InstanceId }> | null,
+  isCloudDraft: boolean,
 ): InstanceId | undefined {
+  if (isCloudDraft) return undefined;
   const first = multipleModelSelections?.[0];
   if (multipleModelSelections === null || first === undefined) return activeInstanceId;
   return multipleModelSelections.every((selection) => selection.instanceId === first.instanceId)

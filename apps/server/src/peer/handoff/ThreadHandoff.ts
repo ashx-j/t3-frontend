@@ -1301,7 +1301,7 @@ const make = Effect.gen(function* () {
         });
       }
       const suggested =
-        input.environmentId === undefined
+        input.environmentId === undefined || scope.linkedEnvironments === false
           ? undefined
           : yield* links.get(input.environmentId).pipe(
               Effect.map(Option.getOrUndefined),

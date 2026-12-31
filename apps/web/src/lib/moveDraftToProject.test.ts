@@ -21,7 +21,7 @@ import {
   addPreparingComposerImages,
   cancelPreparingComposerImages,
 } from "../components/chat/preparingComposerImages";
-import { putToolCheckInCloud } from "../boat/pickCloud";
+import { putDraftInCloud } from "../boat/pickCloud";
 import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -91,7 +91,7 @@ describe("moveDraftToProject", () => {
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Plan the next project");
   });
 
-  it("keeps the check of the cloud tools in Cloud, and nothing else", () => {
+  it("keeps Cloud when moving a draft and only skips local work for a tool check", () => {
     const store = useComposerDraftStore.getState();
     const onGitHub: EnvironmentProject = {
       ...added,
@@ -107,17 +107,20 @@ describe("moveDraftToProject", () => {
     const cloudAfterMove = (prompt: string, project: EnvironmentProject) => {
       store.setProjectDraftThreadId(currentRef, draftId);
       store.setPrompt(draftId, prompt);
-      putToolCheckInCloud(draftId, currentRef);
+      putDraftInCloud(draftId, current, {});
       moveDraftToProject(draftId, project);
       return store.getDraftSession(draftId)?.cloud;
     };
 
     expect(cloudAfterMove(TOOL_CHECK_PROMPT, onGitHub)).toMatchObject({
-      host: addedRef,
+      source: addedRef,
       localWork: "none",
     });
-    expect(cloudAfterMove("Fix the login", onGitHub)).toBeUndefined();
-    expect(cloudAfterMove(TOOL_CHECK_PROMPT, added)).toBeUndefined();
+    expect(cloudAfterMove("Fix the login", onGitHub)).toMatchObject({
+      source: addedRef,
+      project: { source: "github" },
+    });
+    expect(cloudAfterMove(TOOL_CHECK_PROMPT, added)?.project?.source).toBe("files");
   });
 
   it("moves a draft holding only pasted keys that are not saved yet", () => {

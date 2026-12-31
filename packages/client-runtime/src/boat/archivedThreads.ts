@@ -43,7 +43,7 @@ export function createCloudArchiveAtoms<E, E2>(input: {
   const vmsAtom = Atom.make((get): ReadonlyMap<EnvironmentId, ArchivedVm> => {
     const vms = new Map<EnvironmentId, ArchivedVm>();
     for (const [environmentId, entry] of get(sends.catalogValueAtom).entries) {
-      const homeId = isThreadMachine(entry) ? get(sends.hostAtom(environmentId)) : null;
+      const homeId = isThreadMachine(entry) ? get(sends.sourceAtom(environmentId)) : null;
       if (homeId === null) continue;
       const { phase, sleep } = get(connectionAtom(environmentId));
       const isGone = phase !== "connected" && sleep?.power === "gone";

@@ -728,6 +728,7 @@ it.live("changes a VM's settings one after the other, and takes back what it bro
       [WS_METHODS.serverUpdateSettings]: ({ patch }: { readonly patch: ServerSettingsPatch }) =>
         update(patch),
     } as unknown as VmClient;
+    let external = false;
     /** Whether it had to connect to the VM. */
     const handOver = Effect.gen(function* () {
       let connected = false;
@@ -735,7 +736,7 @@ it.live("changes a VM's settings one after the other, and takes back what it bro
         sandboxId: "box-1",
         environmentId: EnvironmentId.make("cloud-1"),
         projectId: project,
-        isProjectConfirmed: true,
+        projectScope: external ? "external" : "local",
         connect: Effect.sync(() => {
           connected = true;
           return client;
@@ -772,6 +773,25 @@ it.live("changes a VM's settings one after the other, and takes back what it bro
       },
     });
     assert.isTrue(yield* handOver);
+
+    yield* updateSettings({
+      projectSettingsOverrides: {
+        [project]: {
+          threadTitleInstructions: "Private",
+          mcpServers: { private: httpServer("private") },
+        },
+      },
+    });
+    external = true;
+    assert.isFalse(yield* handOver);
+    assert.deepStrictEqual(names(), ["of-the-vm", "tracker"]);
+    assert.isFalse(Object.hasOwn(vm.projectSettingsOverrides, project));
+    external = false;
+    assert.isTrue(yield* handOver);
+    assert.deepStrictEqual(names(), ["of-the-vm", "private", "tracker"]);
+    assert.equal(vm.projectSettingsOverrides[project]?.threadTitleInstructions, "Private");
+    yield* updateSettings({ projectSettingsOverrides: { [project]: null } });
+    yield* handOver;
 
     // An edit on the VM stays for as long as the source does not change that server.
     editOnVm("tracker");

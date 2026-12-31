@@ -1635,24 +1635,22 @@ it.live(
           .getThreadProjection(threadId)
           .pipe(Effect.map((projection) => projection.thread.handoff?.state ?? null));
         // The agent only asks, with a card in its turn; the user answers it in a client.
-        const askToMove = a.handoff.propose(
-          {
-            environmentId: laptop.environmentId,
-            requestNamespace: "test",
-            thread: {
-              threadId,
-              providerSessionId: "session",
-              providerInstanceId: modelSelection.instanceId,
-            },
-            client: undefined,
-            capabilities: new Set(["orchestration"]),
-            issuedAt: 0,
+        const caller = {
+          environmentId: laptop.environmentId,
+          requestNamespace: "test",
+          thread: {
+            threadId,
+            providerSessionId: "session",
+            providerInstanceId: modelSelection.instanceId,
           },
-          {
-            environmentId: EnvironmentId.make("unlinked-suggestion"),
-            continuationPrompt: "SELF_HANDOFF_CONTINUE: run the e2e suite there.",
-          },
-        );
+          client: undefined,
+          capabilities: new Set(["orchestration"] as const),
+          issuedAt: 0,
+        };
+        const askToMove = a.handoff.propose(caller, {
+          environmentId: EnvironmentId.make("unlinked-suggestion"),
+          continuationPrompt: "SELF_HANDOFF_CONTINUE: run the e2e suite there.",
+        });
         const cards = a.orchestrator
           .getThreadProjection(threadId)
           .pipe(
@@ -1773,7 +1771,11 @@ it.live(
         // Declined, the thread stays and the card cannot be answered again. A newer ask
         // replaces one still open.
         yield* runTurn("turn-2", "Ask again.");
-        yield* askToMove;
+        const withoutLinks = yield* a.handoff.propose(
+          { ...caller, linkedEnvironments: false },
+          { environmentId: box.environmentId },
+        );
+        expect(withoutLinks).toEqual({ environmentId: box.environmentId });
         const declined = yield* openCard;
         yield* a.handoff.cancel({ threadId, turnItemId: declined });
         const rejectedMove = yield* Effect.flip(

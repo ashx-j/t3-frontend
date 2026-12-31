@@ -63,6 +63,7 @@ const makeWorld = Effect.gen(function* () {
           bundlePath: `${own}/work.bundle`,
           title: "Fix it",
           repository: held.repository,
+          ...(previous?.work.fingerprint && { fingerprint: previous.work.fingerprint }),
           savedAt: "2026-12-01T10:00:00.000Z",
         };
       }).pipe(Effect.orDie),
@@ -70,13 +71,20 @@ const makeWorld = Effect.gen(function* () {
   const { create } = yield* Effect.service(BoatThreadBranches.BoatThreadBranches).pipe(
     Effect.provide(BoatThreadBranches.layer.pipe(Layer.provide(layerCopies))),
   );
-  return { ...checkouts, create: create(INPUT), held, stop };
+  return {
+    ...checkouts,
+    create: create(INPUT),
+    createMatching: (expectedFingerprint: string) => create({ ...INPUT, expectedFingerprint }),
+    held,
+    stop,
+  };
 });
 
 it.effect("brings a VM's work as a branch, and leaves both checkouts and every branch alone", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const { commit, create, git, home, look, mine, stop, vm, write } = yield* makeWorld;
+    const { commit, create, createMatching, git, home, look, mine, stop, vm, write } =
+      yield* makeWorld;
     yield* write(mine, { edited: "mine\n", staged: "1\n" });
     yield* git(mine, "add", "staged");
     const hook = `#!/bin/sh\ntouch "${home}/hook-ran"\n`;
@@ -114,7 +122,9 @@ it.effect("brings a VM's work as a branch, and leaves both checkouts and every b
     }));
     const mineBefore = yield* visible;
     const refsBefore = (yield* look(mine)).refs;
-    const made = yield* create;
+    assert(first.work.fingerprint);
+    const made = yield* createMatching(first.work.fingerprint);
+    assert.strictEqual(made.fingerprint, first.work.fingerprint);
     assert.deepInclude(made, { branch: "t3code/cloud/fix-it", created: true });
     assert.deepStrictEqual(yield* visible, mineBefore);
     const others = (yield* look(mine)).refs
@@ -138,6 +148,8 @@ it.effect("brings a VM's work as a branch, and leaves both checkouts and every b
 
     yield* commit(vm, { "second turn": "1\n" });
     yield* stop;
+    const stale = yield* Effect.flip(createMatching(first.work.fingerprint));
+    assert.strictEqual(stale.failure.reason, "not-here-yet");
     assert.deepInclude(yield* create, { branch: `${made.branch}-2`, created: true });
     // The agent drops that turn, so the branch of it has more than the work.
     yield* git(vm, "reset", "--quiet", "--hard", "HEAD^");

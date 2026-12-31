@@ -180,10 +180,11 @@ export function listsSends(environmentId: EnvironmentId): boolean {
 }
 
 /** Whether a machine has a message of this draft, or cannot be asked. */
-export function canHaveSend({ environmentId, host }: CloudDraft, threadId: ThreadId): boolean {
+export function canHaveSend({ environmentId, starterId }: CloudDraft, threadId: ThreadId): boolean {
   return (
-    !listsSends(host.environmentId) ||
-    appAtomRegistry.get(packingOfHostAtom(host.environmentId)).includes(environmentId) ||
+    starterId === null ||
+    !listsSends(starterId) ||
+    appAtomRegistry.get(packingOfHostAtom(starterId)).includes(environmentId) ||
     [...appAtomRegistry.get(threadSends.sendsAtom).values()].some(
       ({ send }) => send.environmentId === environmentId || send.threadId === threadId,
     )

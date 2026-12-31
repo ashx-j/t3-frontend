@@ -758,6 +758,42 @@ describe("composerDraftStore context persistence", () => {
     const seedSettings = (uploader: DraftActions) =>
       uploader.setRuntimeMode(threadRef, "approval-required");
 
+    it("restores a cancelled move using both drafts saved by the other tab", async () => {
+      const cloud = scopeThreadRef(EnvironmentId.make("vm"), ThreadId.make("moved"));
+      const { uploader, editor } = await openTabs((store) => store.setPrompt(cloud, "old"));
+      uploader.setPrompt(cloud, "follow-up");
+      uploader.setPrompt(threadRef, "original");
+      await vi.advanceTimersByTimeAsync(300);
+
+      const { refreshMoveDrafts } = await import("./composerDraftStore");
+      refreshMoveDrafts(cloud, threadRef);
+      const local = editor.getComposerDraft(threadRef)?.prompt;
+      const followUp = editor.getComposerDraft(cloud)?.prompt;
+      editor.setPrompt(threadRef, `${local}\n\n${followUp}`);
+      editor.clearComposerContent(cloud);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()?.prompt).toBe("original\n\nfollow-up");
+      expect(readSavedDrafts(sharedStorage)[scopedThreadKey(cloud)]).toBeUndefined();
+
+      refreshMoveDrafts(cloud, threadRef);
+      expect(editor.getComposerDraft(cloud)).toBeNull();
+    });
+
+    it("clears a follow-up first seen at cancellation and keeps unsaved local text", async () => {
+      const cloud = scopeThreadRef(EnvironmentId.make("vm"), ThreadId.make("moved"));
+      const { uploader, editor } = await openTabs(seedText);
+      uploader.setPrompt(cloud, "follow-up");
+      await vi.advanceTimersByTimeAsync(300);
+      editor.setPrompt(threadRef, "typing");
+      const { refreshMoveDrafts } = await import("./composerDraftStore");
+      refreshMoveDrafts(cloud, threadRef);
+      expect(editor.getComposerDraft(threadRef)?.prompt).toBe("typing");
+      expect(editor.getComposerDraft(cloud)?.prompt).toBe("follow-up");
+      editor.clearComposerContent(cloud);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(readSavedDrafts(sharedStorage)[scopedThreadKey(cloud)]).toBeUndefined();
+    });
+
     it("keeps the first image the other tab saved when this tab edits the prompt", async () => {
       const editor = await openEditorBeforeUpload(seedText);
       editor.setPrompt(threadRef, "edited draft");
@@ -1307,7 +1343,9 @@ describe("composerDraftStore project draft thread mapping", () => {
     const vmId = EnvironmentId.make("cloud-vm");
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
     store.setPrompt(draftId, "fix the build");
-    store.setDraftThreadContext(draftId, { cloud: { environmentId: vmId, host: projectRef } });
+    store.setDraftThreadContext(draftId, {
+      cloud: { environmentId: vmId, source: projectRef, starterId: projectRef.environmentId },
+    });
     store.clearComposerContent(draftId, { keepSavedUntil: new Promise(() => {}) });
 
     useComposerDraftStore.setState(
@@ -1333,7 +1371,11 @@ describe("composerDraftStore project draft thread mapping", () => {
 
   it("remembers the VM of a cloud draft across a reload and drops it elsewhere", () => {
     const store = useComposerDraftStore.getState();
-    const cloud = { environmentId: EnvironmentId.make("cloud-vm"), host: projectRef };
+    const cloud = {
+      environmentId: EnvironmentId.make("cloud-vm"),
+      source: projectRef,
+      starterId: OTHER_TEST_ENVIRONMENT_ID,
+    };
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
     store.setPrompt(draftId, "fix the build");
     store.setDraftThreadContext(draftId, { cloud, environmentSelection: "manual" });

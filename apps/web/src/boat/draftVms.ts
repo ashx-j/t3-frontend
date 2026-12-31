@@ -18,6 +18,7 @@ import { boatEnvironment, servesBoat } from "../state/boat";
 import { environmentPresentations } from "../state/presentation";
 import { serverEnvironment } from "../state/server";
 import { environmentSnapshotAtom } from "../state/shell";
+import { waitForAtomValue } from "../state/waitForAtomValue";
 import { removeVmConnection, showKeptVm } from "./keptVm";
 import { packingOfHostAtom, threadSends } from "./threadSends";
 
@@ -88,6 +89,15 @@ const canDelete = (get: <A>(atom: Atom.Atom<A>) => A, hostId: EnvironmentId) =>
   servesBoat(get(serverEnvironment.configValueAtom(hostId))) &&
   get(boatEnvironment.deleteThread.permissionAtom(hostId));
 
+/** Whether the machine stopped listing a message or a move, which counts as a use of its VM until then. */
+export const isUnlisted = ({ environmentId, threadId }: EndingVm) =>
+  waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: threadSends.sendAtom(environmentId),
+    predicate: (next) => next?.send.threadId !== threadId,
+    timeoutMs: 5_000,
+  });
+
 /** Deletes a VM that no message is for, now or once its machine is there. */
 export function endVm(entry: EndingVm) {
   const { environmentId } = entry;
@@ -99,9 +109,9 @@ export function endVm(entry: EndingVm) {
 
 /** The VM that a draft has started. */
 function vmOfDraft({ cloud, promotedTo, threadId }: DraftSessionState): EndingVm | null {
-  return !cloud?.isStarted || promotedTo
+  return !cloud?.isStarted || !cloud.starterId || promotedTo
     ? null
-    : { hostId: cloud.host.environmentId, environmentId: cloud.environmentId, threadId };
+    : { hostId: cloud.starterId, environmentId: cloud.environmentId, threadId };
 }
 
 /** Deletes the VM of a discarded draft once the user can no longer undo that. */

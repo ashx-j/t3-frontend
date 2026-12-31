@@ -1,10 +1,14 @@
+import { keptVmText } from "@t3tools/client-runtime/boat/thread-delete";
 import { BOAT_SANDBOXES_URL } from "@t3tools/client-runtime/state/boat";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BoatCloudState } from "@t3tools/contracts/boat/cloudState";
+import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { environmentCatalog } from "../connection/catalog";
+import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
@@ -30,6 +34,30 @@ export async function showKeptVm(of: { readonly title: string | null } | "draft"
       },
     }),
   });
+}
+
+const NOTIFIED_KEY = "t3code:cloud-kept-vms:v1";
+const VmIds = Schema.Array(EnvironmentId);
+const notified = new Set<EnvironmentId>();
+try {
+  for (const id of getLocalStorageItem(NOTIFIED_KEY, VmIds) ?? []) notified.add(id);
+} catch {
+  // A notice can repeat after a reload.
+}
+
+export function notifyKeptVms(vms: NonNullable<BoatCloudState["keptVms"]>) {
+  for (const { environmentId, keptBecause } of vms) {
+    if (notified.has(environmentId)) continue;
+    notified.add(environmentId);
+    void getMessages().then((m) =>
+      showKeptVm({ title: null }, keptVmText({ vm: "kept", keptBecause }, m)),
+    );
+    try {
+      setLocalStorageItem(NOTIFIED_KEY, [...notified].slice(-500), VmIds);
+    } catch {
+      // The window still remembers which notices it showed.
+    }
+  }
 }
 
 /** Drops this client's sign-in to a VM, with what it saved of the VM. */

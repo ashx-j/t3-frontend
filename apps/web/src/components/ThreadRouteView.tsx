@@ -113,6 +113,8 @@ export function ThreadRouteView({
   );
   const awaitsSend = useAtomValue(awaitsSendAtom(serverThreadRef?.environmentId ?? null));
   const vmId = useAtomValue(vmOfThread(serverThreadRef?.threadId ?? null));
+  const followsRetry =
+    vmId !== null && vmId !== serverThreadRef?.environmentId && !serverThreadShell;
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(shellStatus);
   const draftThread = useComposerDraftStore((store) =>
     serverThreadRef ? store.getDraftThreadByRef(serverThreadRef) : null,
@@ -186,12 +188,13 @@ export function ThreadRouteView({
     unlistedThreadDetail.error,
   );
 
+  const missing = renderState === "missing" && !followsRetry;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !(bootstrapComplete || isArchived)) {
       return;
     }
-    if (renderState === "missing") {
+    if (missing) {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
@@ -199,7 +202,7 @@ export function ThreadRouteView({
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, isArchived, navigate, navigating, renderState, target]);
+  }, [background, bootstrapComplete, isArchived, missing, navigate, navigating, target]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -255,7 +258,7 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (vmId !== null && vmId !== target.threadRef.environmentId && !serverThreadShell) {
+  } else if (followsRetry) {
     redirect = (
       <Navigate
         to="/$environmentId/$threadId"

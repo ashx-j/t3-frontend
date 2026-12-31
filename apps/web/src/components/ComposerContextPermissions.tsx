@@ -29,6 +29,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export function ComposerContextPermissions(props: {
   environmentId: EnvironmentId | null;
+  providerEnvironmentId?: EnvironmentId;
   runtimeMode: RuntimeMode;
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
   /** The one provider this draft sends to and its folder; undefined for a multi-model send. */
@@ -49,7 +50,7 @@ export function ComposerContextPermissions(props: {
   const limitsFor = runtimeModeLimitsTarget(props.environmentId, props.instanceId, props.cwd);
   const options = resolveRuntimeModeOptions(
     modes,
-    useManagedPolicy(props.environmentId),
+    useManagedPolicy(props.providerEnvironmentId ?? props.environmentId),
     messages,
     useProviderRuntimeModeLimits(limitsFor),
   );

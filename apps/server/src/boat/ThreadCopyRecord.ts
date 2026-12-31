@@ -109,9 +109,10 @@ export const isWorkComing = (work: ThreadWorkRecord | undefined) =>
 
 /** What a client sees of it. */
 export function describeWork(work: ThreadWorkRecord): BoatThreadCopy["work"] {
-  const { fingerprint: _fingerprint, problem: _problem, ...summary } = work.summary;
+  const { fingerprint, problem: _problem, ...summary } = work.summary;
   return {
     ...summary,
+    ...(fingerprint && { fingerprint }),
     state: isWorkComing(work) ? "coming" : summary.state,
     savedAt: work.held?.savedAt ?? null,
   };

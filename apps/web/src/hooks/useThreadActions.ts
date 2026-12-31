@@ -28,6 +28,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
+import { readMove } from "../boat/cloudMoveActions";
 import {
   confirmVmDelete,
   deleteCopiesAfterVm,
@@ -1339,7 +1340,11 @@ export function useThreadActions() {
         }
         switch (step.action) {
           case "unsettle": {
-            const result = await unsettleThread(target, step.restoreUnsettledAt);
+            // A fresh timestamp tells every window that the user reopened the original.
+            const result = await unsettleThread(
+              target,
+              readMove(target) ? undefined : step.restoreUnsettledAt,
+            );
             cancelledOnDevice =
               result._tag === "Success" && ThreadUndo.cancelledOnDevice(result.value);
             return result;

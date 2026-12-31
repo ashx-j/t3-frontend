@@ -102,6 +102,7 @@ export interface QueuedMessageStashMove {
  */
 export function useComposerStash(input: {
   readonly environmentId: EnvironmentId;
+  readonly uploadEnvironmentId: EnvironmentId;
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly promptRef: ChatComposerProps["promptRef"];
@@ -145,6 +146,7 @@ export function useComposerStash(input: {
   const m = useMessages();
   const {
     environmentId,
+    uploadEnvironmentId,
     linkedEnvironments,
     composerDraftTarget,
     promptRef,
@@ -240,13 +242,16 @@ export function useComposerStash(input: {
     return true;
   });
 
-  const currentEnvironment = useStableCallback(() => environmentId);
+  const isCurrentEnvironment = useStableCallback(
+    (project: EnvironmentId, upload: EnvironmentId) =>
+      project === environmentId && upload === uploadEnvironmentId,
+  );
   const restoreStashEntry = async (menuEntry: PromptStashEntry) => {
     const filesToVerify = menuEntry.files ?? [];
     if (
       (menuEntry.secretEnvironmentId !== undefined &&
         menuEntry.secretEnvironmentId !== environmentId) ||
-      filesToVerify.some((file) => file.environmentId !== environmentId)
+      filesToVerify.some((file) => file.environmentId !== uploadEnvironmentId)
     ) {
       toastManager.add({
         type: "error",
@@ -293,7 +298,10 @@ export function useComposerStash(input: {
     // await must still find it there after reload.
     const verifications = await Promise.all(
       filesToVerify.map((file) =>
-        verifyStashedAttachmentUpload({ environmentId, attachmentId: file.attachmentId }),
+        verifyStashedAttachmentUpload({
+          environmentId: file.environmentId,
+          attachmentId: file.attachmentId,
+        }),
       ),
     );
     const missingFiles = filesToVerify.filter(
@@ -318,7 +326,7 @@ export function useComposerStash(input: {
     // so abort and leave the entry restorable where the user now is.
     if (
       isRevertingCheckpoint() ||
-      currentEnvironment() !== environmentId ||
+      !isCurrentEnvironment(environmentId, uploadEnvironmentId) ||
       !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget)) ||
       refuseRestoreDuringQuestion(menuEntry)
     ) {
@@ -411,7 +419,7 @@ export function useComposerStash(input: {
           ...(file.source ? { source: file.source } : {}),
           ...(expired || recoveredFiles.has(file.attachmentId)
             ? {}
-            : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: environmentId }),
+            : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }),
         };
         if (existingFileIds.has(file.id)) {
           if (!expired && !retainedUploadIds.has(file.attachmentId)) {
@@ -492,7 +500,7 @@ export function useComposerStash(input: {
         ]);
         for (const upload of unrestoredUploads) {
           if (usedUploadIds.has(upload.attachmentId)) continue;
-          releasePersistedAttachmentUpload({ ...upload, environmentId });
+          releasePersistedAttachmentUpload({ ...upload, environmentId: uploadEnvironmentId });
         }
       }
       if (markerReplacements.length > 0) {
@@ -711,7 +719,7 @@ export function useComposerStash(input: {
     if (
       files.some((file) => {
         const upload = readAttachmentUpload(file.id);
-        return upload?.status === "failed" && upload.environmentId === environmentId;
+        return upload?.status === "failed" && upload.environmentId === uploadEnvironmentId;
       })
     ) {
       toastManager.add({
@@ -730,7 +738,7 @@ export function useComposerStash(input: {
         return;
       }
       const upload = readAttachmentUpload(file.id);
-      if (upload?.status !== "ready" || upload.environmentId !== environmentId) {
+      if (upload?.status !== "ready" || upload.environmentId !== uploadEnvironmentId) {
         toastManager.add({
           type: "error",
           title: m(msg("Wait for file uploads before stashing this prompt")),
@@ -743,7 +751,7 @@ export function useComposerStash(input: {
         mimeType: file.mimeType,
         sizeBytes: file.sizeBytes,
         attachmentId: upload.attachmentId,
-        environmentId,
+        environmentId: upload.environmentId,
         ...(file.source ? { source: file.source } : {}),
       });
     }

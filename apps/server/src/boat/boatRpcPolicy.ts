@@ -9,6 +9,7 @@ import * as Record from "effect/Record";
 /** For the calls that `BOAT_CLIENT_GUARDED_RPC_SCOPES` does not have. */
 export const BOAT_RPC_REQUIRED_SCOPES = {
   [BOAT_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [BOAT_WS_METHODS.confirmMove]: AuthOrchestrationReadScope,
   [BOAT_WS_METHODS.readThreadVms]: AuthOrchestrationReadScope,
   [BOAT_WS_METHODS.subscribeThreadCopies]: AuthOrchestrationReadScope,
   [BOAT_WS_METHODS.readThreadCopies]: AuthOrchestrationReadScope,

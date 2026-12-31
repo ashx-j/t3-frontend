@@ -66,7 +66,11 @@ vi.mock("../state/threadWake", () => ({
   isForGoneThread: () => false,
   isThreadGone: () => false,
 }));
-vi.mock("../boat/cloudThreadMenu", () => ({ readCloudThreadMenu: () => null }));
+vi.mock("../boat/cloudThreadMenu", () => ({
+  canContinueElsewhere: () => false,
+  offersCloud: () => false,
+  readCloudThreadMenu: () => null,
+}));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,

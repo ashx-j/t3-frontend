@@ -1,4 +1,5 @@
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BOAT_GITHUB_URL } from "@t3tools/contracts/boat/threadVm";
 import type { BoatThreadSendFailure } from "@t3tools/contracts/boat/threadSend";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { truncate } from "@t3tools/shared/String";
@@ -10,6 +11,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as BoatTemplateVm from "../../../boat/BoatTemplateVm.ts";
 import * as BoatThreadSends from "../../../boat/BoatThreadSends.ts";
 import * as ThreadDelivery from "../../../boat/ThreadDelivery.ts";
+import { normalizeGitHubUrl } from "../../../boat/ThreadVmRequest.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -25,7 +28,7 @@ import {
 import { CloudThreadToolkit } from "./tools.ts";
 
 const RUNS_ON =
-  "A new VM in the user's Boat account, not this machine. It has its own checkout and its own T3 Code server.";
+  "A new VM in the user's Boat account, not this machine. It has its own files and T3 Code server.";
 
 function failureText(failure: BoatThreadSendFailure): string {
   switch (failure.reason) {
@@ -43,7 +46,7 @@ function failureText(failure: BoatThreadSendFailure): string {
     case "project-not-found":
       return "The project was not found.";
     case "project-not-on-github":
-      return "The project's `origin` remote is not on GitHub, so a cloud VM cannot clone it.";
+      return "Update T3 Code on the starter and update Cloud in Settings.";
     case "template-missing":
       return "Cloud threads are not set up. The user sets them up in Settings > Cloud.";
     case "template-outdated":
@@ -74,14 +77,58 @@ const handlers = {
         caller,
         "Only a caller with full-access/default access can start a cloud thread, because the VM has no limits from here.",
       );
-      const projectId = yield* resolveProjectId(caller, input.projectId);
+      const invalid = (message: string) =>
+        new OrchestratorMcpFailure({ code: "invalid_request", message });
+      if (
+        (input.noProject && input.repositoryUrl) ||
+        (input.projectId && (input.noProject || input.repositoryUrl))
+      ) {
+        return yield* invalid("Choose only one of projectId, repositoryUrl and noProject.");
+      }
+      const clientRequestId =
+        input.clientRequestId ?? (yield* (yield* SecureRandom.SecureRandom).uuidV4());
+      const repositoryUrl = input.repositoryUrl && normalizeGitHubUrl(input.repositoryUrl);
+      const project = repositoryUrl
+        ? {
+            source: "github" as const,
+            repositoryUrl,
+            title: repositoryUrl.split("/").at(-1)!,
+          }
+        : input.noProject
+          ? { source: "empty" as const, title: "No project" }
+          : undefined;
+      const projectId = project
+        ? ProjectId.make(
+            yield* launchCommandId(
+              caller.scope.requestNamespace,
+              ["cloud-project", clientRequestId, repositoryUrl ?? "empty"].join("\n"),
+            ),
+          )
+        : yield* resolveProjectId(caller, input.projectId);
+      const empty = project
+        ? project.source === "empty"
+        : yield* (yield* ManagedProjectFolders.ManagedProjectFolders).isScratchProject(projectId);
+      if (empty && (input.branch || input.localWork)) {
+        return yield* invalid("No project starts in an empty folder. Omit branch and localWork.");
+      }
+      if (input.source && (project || empty)) {
+        return yield* invalid("To send files, choose a project on this machine.");
+      }
+      if (project && input.localWork) {
+        return yield* invalid("To send localWork, use a projectId on this machine.");
+      }
       const settings = yield* ServerSettings.ServerSettingsService;
       const registry = yield* ProviderRegistry.ProviderRegistry;
       const model =
         input.modelSelection ??
         (yield* ThreadDelivery.defaultSelection(
           {
-            settings: yield* settings.getSettings.pipe(Effect.mapError(unavailable)),
+            settings: yield* settings.getSettings.pipe(
+              Effect.map((current) =>
+                project ? { ...current, projectSettingsOverrides: {} } : current,
+              ),
+              Effect.mapError(unavailable),
+            ),
             providers: yield* registry.getProviders,
           },
           projectId,
@@ -94,8 +141,6 @@ const handlers = {
             "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
         });
       }
-      const clientRequestId =
-        input.clientRequestId ?? (yield* (yield* SecureRandom.SecureRandom).uuidV4());
       // Without a worktree of its own, the caller works in the project's folder, the default.
       const inWorktree =
         caller.caller?.projectId === projectId && caller.caller.worktreePath !== null;
@@ -111,7 +156,7 @@ const handlers = {
         [clientRequestId, projectId, input.branch ?? ""].join("\n"),
       );
       const id = launch.replace("mcp:launch:", "");
-      const environmentId = EnvironmentId.make(`cloud-${id}`);
+      const initialVm = EnvironmentId.make(`cloud-${id}`);
       const threadId = ThreadId.make(
         id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5"),
       );
@@ -126,12 +171,14 @@ const handlers = {
         });
       const ended = yield* sends
         .deliver({
-          environmentId,
+          environmentId: initialVm,
           projectId,
+          ...(input.source && { files: true }),
+          ...(project && { project }),
           defaultModel: model,
+          localBase: ownBranch,
           ...(input.localWork && {
             localWork: { includeUncommitted: input.localWork === "all" },
-            localBase: ownBranch,
           }),
           launch: {
             commandId: launch,
@@ -141,10 +188,12 @@ const handlers = {
             modelSelection: input.modelSelection ?? null,
             runtimeMode: null,
             interactionMode: "default",
-            workspaceStrategy: {
-              type: "worktree",
-              ...(input.branch !== undefined && { baseRef: input.branch }),
-            },
+            workspaceStrategy: empty
+              ? { type: "root" }
+              : {
+                  type: "worktree",
+                  ...(input.branch !== undefined && { baseRef: input.branch }),
+                },
             initialMessage: {
               messageId: MessageId.make(`${launch}:message`),
               text: input.message,
@@ -175,6 +224,14 @@ const handlers = {
         );
       const failure = Option.getOrNull(ended);
       if (failure !== null) {
+        if (failure.reason === "project-failed" && failure.githubAccess) {
+          return yield* failed(
+            `Boat cannot read this GitHub repository. The user can grant access at ${BOAT_GITHUB_URL} and you can repeat the call with clientRequestId "${clientRequestId}".`,
+            repositoryUrl
+              ? "Or the user can send files from a connected machine with this project in the failed thread."
+              : `Or, only if the user agrees, repeat the same call with clientRequestId "${clientRequestId}" and source: "files" to send this machine’s branch. Ignored files and uncommitted .env changes stay here.`,
+          );
+        }
         return yield* failed(
           failureText(failure),
           failure.reason === "agent-unavailable"
@@ -182,9 +239,14 @@ const handlers = {
             : retryHint,
         );
       }
-      const localWork = yield* sends.localWorkOf(threadId);
-      const hint =
-        input.localWork === "all" && localWork?.checkout === null
+      const details = yield* sends.detailsOf(threadId);
+      const environmentId = details?.environmentId ?? initialVm;
+      const localWork = details?.localWork;
+      const hint = repositoryUrl
+        ? details?.source === "files"
+          ? " This starts from files sent from a connected machine. Use Create branch to bring the work back."
+          : " This starts from GitHub. Local work on other machines was not included."
+        : input.localWork === "all" && localWork?.checkout === null && !localWork.folder
           ? " No uncommitted files went along, because no checkout here has that branch open."
           : "";
       return {

@@ -10,6 +10,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -33,8 +35,24 @@ import {
 import * as ThreadVmPreparation from "./ThreadVmPreparation.ts";
 import type { ThreadVmRequest } from "./ThreadVmRequest.ts";
 
+it("distinguishes GitHub refusing a clone from a broken connection", () => {
+  const { deniedByGitHub } = ThreadVmPreparation;
+  assert.isTrue(deniedByGitHub("authentication_failed", "fatal: could not read Username"));
+  assert.isTrue(
+    deniedByGitHub(
+      "remote_unreachable",
+      "fatal: repository 'https://github.com/example/app/' not found",
+    ),
+  );
+  assert.isTrue(deniedByGitHub(undefined, "remote: Repository not found."));
+  assert.isFalse(
+    deniedByGitHub("remote_unreachable", "fatal: Could not read from remote repository."),
+  );
+  assert.isFalse(deniedByGitHub(undefined, "The requested URL returned error: 503"));
+});
+
 const projectId = ProjectId.make("cloud-project");
-const request: ThreadVmRequest = {
+const request = {
   version: 1,
   environmentId: EnvironmentId.make("thread-vm"),
   project: {
@@ -45,7 +63,7 @@ const request: ThreadVmRequest = {
     scripts: [],
   },
   author: { name: "Someone", email: "someone@example.test" },
-};
+} satisfies ThreadVmRequest;
 
 const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
@@ -74,7 +92,7 @@ const layerGit = Layer.effect(
 ).pipe(Layer.provide(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))));
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layerProjectService,
+  ManagedProjectFolders.layer,
   SourceControlRepositoryService.layer.pipe(
     Layer.provide(
       Layer.effect(
@@ -86,6 +104,12 @@ const layerTest = Layer.mergeAll(
     Layer.provide(TestSourceControlHost.layer()),
   ),
 ).pipe(
+  Layer.provideMerge(RuntimeLayer.layerProjectService),
+  Layer.provideMerge(
+    GitWorkflow.layerGitOnly.pipe(
+      Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer))),
+    ),
+  ),
   Layer.provideMerge(layerGit),
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(RepositoryIdentityResolver.layer),
@@ -138,6 +162,41 @@ const setUp = Effect.gen(function* () {
     ),
   };
 });
+
+it.effect("only the published delivery can supply a file project and its folder within Git", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const vm = yield* setUp;
+    const checkout = baseDir + "/projects/project";
+    const start = ThreadVmPreparation.prepare({
+      ...request,
+      project: { id: projectId, source: "files", title: "App", scripts: [], subdirectory: null },
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Environment, {
+        ...(yield* HostProcess.Environment),
+        T3_BOAT_HOST_COMMAND: baseDir + "/missing-host-command",
+      }),
+    );
+    yield* fs.makeDirectory(checkout, { recursive: true });
+    yield* start;
+    assert.equal((yield* vm.readRecord).phase, "failed");
+    yield* fs.remove(checkout);
+    yield* fs.rename(baseDir + "/origin", checkout);
+    const publish = (environmentId: string) =>
+      fs.writeFileString(
+        checkout + "/.git/boat-project",
+        JSON.stringify({ environmentId, subdirectory: "apps/web" }),
+      );
+    yield* publish("other");
+    yield* start;
+    assert.equal((yield* vm.readRecord).phase, "failed");
+    yield* publish(request.environmentId);
+    yield* start;
+    assert.equal((yield* vm.readRecord).workspacePath, checkout + "/apps/web");
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("a clone that a kill cut short is started again, also while hosting fails", () =>
   Effect.gen(function* () {

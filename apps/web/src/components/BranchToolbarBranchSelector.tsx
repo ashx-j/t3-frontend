@@ -722,8 +722,9 @@ export function BranchToolbarBranchSelector({
 
   const worktreeBaseBranchCandidate = isInitialBranchesLoadPending
     ? null
-    : ((startsFromCheckout(draftThread) ? currentGitBranch : null) ??
-      resolveDefaultWorktreeBaseBranch(refs));
+    : startsFromCheckout(draftThread)
+      ? currentGitBranch
+      : resolveDefaultWorktreeBaseBranch(refs);
 
   const projectCloneDone = useProjectClone(activeProjectRef)?.phase === "done";
   const refreshStaleRefs = useEffectEvent(() => {

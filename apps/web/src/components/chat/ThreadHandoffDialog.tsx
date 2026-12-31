@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
+import type { CloudHandoff } from "@t3tools/client-runtime/boat/thread-move";
+import { defaultHandoffTarget, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -10,10 +11,16 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
+import { useCloudMove, WorkingThreadNotice } from "~/boat/CloudMove";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useThreadShell } from "~/state/entities";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHandoff";
+import {
+  canMoveThreadsAtom,
+  threadHandoffDialog,
+  threadHandoffEnvironment,
+} from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { DialogWindow } from "../DialogWindow";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -38,31 +45,53 @@ export function ThreadHandoffDialogHost() {
   const close = () => threadHandoffDialog.close(request);
   return (
     <DialogWindow key={request.id} onWindowClosed={close}>
-      <ThreadHandoffDialog threadRef={request.threadRef} onClose={close} />
+      <ThreadHandoffDialog
+        threadRef={request.threadRef}
+        initialTarget={request.target}
+        onClose={close}
+      />
     </DialogWindow>
   );
 }
 
+const CLOUD = "cloud";
+
 function ThreadHandoffDialog({
   threadRef,
+  initialTarget,
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly initialTarget: typeof CLOUD | CloudHandoff | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const view = useOwnerWindow();
   const machines = useEnvironmentMachines();
+  const card = typeof initialTarget === "object" ? initialTarget : undefined;
+  const canUseLinks = useAtomValue(canMoveThreadsAtom(threadRef.environmentId)) && !card;
   const targets = useEnvironmentQuery(
-    threadHandoffEnvironment.options({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
-    }),
+    canUseLinks
+      ? threadHandoffEnvironment.options({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : null,
   );
+  const isAsking = canUseLinks && targets.data === null && targets.error === null;
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
-  const [picked, setPicked] = useState<EnvironmentId | null>(null);
+  const [picked, setPicked] = useState<EnvironmentId | typeof CLOUD | null>(
+    initialTarget ? CLOUD : null,
+  );
   const options = targets.data?.options ?? [];
-  const chosen = defaultHandoffTarget(options, picked);
+  const cloud = useCloudMove(threadRef, onClose, card);
+  const toCloud =
+    cloud !== null && (picked === CLOUD || (picked === null && !isAsking && options.length === 0));
+  const chosen = toCloud
+    ? undefined
+    : defaultHandoffTarget(options, picked as EnvironmentId | null);
+  const thread = useThreadShell(threadRef);
+  const blocked = chosen !== undefined && thread !== null && !threadCanMoveNow(thread);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     threadRef,
@@ -96,11 +125,16 @@ function ThreadHandoffDialog({
     });
   };
 
+  const close = () => {
+    if (toCloud) cloud.onClose();
+    onClose();
+  };
+
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -109,23 +143,27 @@ function ThreadHandoffDialog({
             <T>Continue on another machine</T>
           </DialogTitle>
           <DialogDescription>
-            <T>
-              The thread moves with its conversation and its code, including commits you have not
-              pushed and uncommitted changes. This copy becomes read-only.
-            </T>
+            {toCloud ? (
+              cloud.description
+            ) : (
+              <T>
+                The thread moves with its conversation and its code, including commits you have not
+                pushed and uncommitted changes. This copy becomes read-only.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {targets.data === null && targets.error === null ? (
+          {isAsking ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner size="sm" />
               <T>Asking linked machines…</T>
             </p>
-          ) : targets.data === null ? (
+          ) : targets.error !== null && targets.data === null ? (
             <p role="alert" className="text-destructive text-sm">
               {targets.error}
             </p>
-          ) : options.length === 0 ? (
+          ) : options.length === 0 && cloud === null ? (
             <p className="text-muted-foreground text-sm">
               {gt`This machine has no linked machines.`}{" "}
               <Link
@@ -139,10 +177,11 @@ function ThreadHandoffDialog({
                 {gt`Link one in Settings`}
               </Link>
             </p>
-          ) : (
+          ) : null}
+          {options.length > 0 || cloud !== null ? (
             <RadioGroup
               aria-label={gt`Machine to continue on`}
-              value={chosen?.environmentId ?? ""}
+              value={toCloud ? CLOUD : (chosen?.environmentId ?? "")}
               onValueChange={(value) => setPicked(value as EnvironmentId)}
             >
               {options.map((option) => (
@@ -171,29 +210,47 @@ function ThreadHandoffDialog({
                   </span>
                 </label>
               ))}
+              {cloud === null ? null : (
+                <label className="flex items-center gap-2.5 font-medium text-sm">
+                  <Radio value={CLOUD} />
+                  <span className="flex items-center gap-1.5">
+                    <EnvironmentMachineIcon kind="cloud" className="size-3.5 shrink-0" />
+                    {cloud.label}
+                  </span>
+                </label>
+              )}
             </RadioGroup>
-          )}
-          {project.picker}
+          ) : null}
+          {toCloud ? cloud.panel : project.picker}
+          {blocked ? <WorkingThreadNotice /> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="outline" size="sm" onClick={close}>
             <T>Cancel</T>
           </Button>
           <Button
             size="sm"
             onClick={() => {
-              if (project.clone) project.clone(move);
+              if (toCloud) {
+                void cloud.move?.();
+              } else if (project.clone) project.clone(move);
               else move(project.projectId);
             }}
             disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
+              toCloud
+                ? cloud.move === null
+                : blocked ||
+                  chosen === undefined ||
+                  (needsProject && !project.projectId && !project.clone)
             }
           >
-            {project.clone
-              ? gt`Add project and move`
-              : chosen === undefined
-                ? gt`Move thread`
-                : gt`Move to ${{ machine: chosen.label }}`}
+            {toCloud
+              ? cloud.moveLabel
+              : project.clone
+                ? gt`Add project and move`
+                : chosen === undefined
+                  ? gt`Move thread`
+                  : gt`Move to ${{ machine: chosen.label }}`}
           </Button>
         </DialogFooter>
       </DialogPopup>

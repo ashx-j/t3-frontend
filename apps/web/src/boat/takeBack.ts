@@ -6,11 +6,13 @@ import {
 } from "@t3tools/client-runtime/boat/cloud-draft";
 import {
   type CloudThreadSend,
-  needsAgentSignIn,
-  needsNewVm,
+  canReuseVmAfterEdit,
 } from "@t3tools/client-runtime/boat/thread-sends";
+import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
+import { cancelledMoveDraft } from "@t3tools/client-runtime/boat/thread-move";
 import { parseScopedThreadKey, scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
@@ -21,7 +23,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { BoatDiscardSendResult } from "@t3tools/contracts/boat/threadSend";
+import { BoatThreadSend, type BoatDiscardSendResult } from "@t3tools/contracts/boat/threadSend";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -31,7 +33,13 @@ import { getMessages, msg } from "gt-react";
 import { rewindToMessage } from "../components/chat/chatViewSend";
 import { serializeComposerImages } from "../components/chat/composerImagePersistence";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
+import {
+  composerDraftHasNonPromptContent,
+  composerDraftHasUserContent,
+  DraftId,
+  refreshMoveDrafts,
+  useComposerDraftStore,
+} from "../composerDraftStore";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import { getClientSettings } from "../hooks/useSettings";
 import { newDraftId, newThreadId } from "../lib/utils";
@@ -39,14 +47,28 @@ import type { AppRouter } from "../router";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import { boatEnvironment } from "../state/boat";
+import { cloudProjectWithSettings } from "./pickCloud";
 import { readProject } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
-import { waitForAtomValue } from "../state/waitForAtomValue";
-import { isThreadRoutePathname } from "../threadRoutes";
-import { endVm } from "./draftVms";
+import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
+import { notifyKeptVms } from "./keptVm";
+import { cloudStateAtom } from "./cloudState";
+import { endVm, isUnlisted } from "./draftVms";
 import { isDeletedThread, leaveThread, listsSends, threadSends } from "./threadSends";
 
 const QUIET = { reportFailure: false, reportDefect: false };
+const MOVES_KEY = "t3code:cloud-pending-moves:v1";
+const PendingSend = Schema.Struct({
+  hostId: EnvironmentId,
+  send: Schema.Struct({
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    original: BoatThreadSend.fields.original,
+    projectId: ProjectId,
+    projectEnvironmentId: Schema.optionalKey(EnvironmentId),
+  }),
+});
+const PendingMoves = Schema.Array(PendingSend);
 const SAVED_KEY = "t3code:cloud-take-backs:v1";
 /** `rewindToMessage` leaves the thread alone for a message that was taken back. */
 const NO_REWIND = {
@@ -72,18 +94,18 @@ const TakeBack = Schema.Struct({
 type TakeBack = typeof TakeBack.Type;
 const TakeBacks = Schema.Array(TakeBack);
 
-function readSaved(): ReadonlyArray<TakeBack> {
+function readSaved<A, I>(key: string, schema: Schema.Codec<ReadonlyArray<A>, I>) {
   try {
-    return getLocalStorageItem(SAVED_KEY, TakeBacks) ?? [];
+    return getLocalStorageItem(key, schema) ?? [];
   } catch {
     return [];
   }
 }
 
-const takeBacksAtom = Atom.make(readSaved()).pipe(Atom.keepAlive);
+const takeBacksAtom = Atom.make(readSaved(SAVED_KEY, TakeBacks)).pipe(Atom.keepAlive);
 
 /** Whether the message of this VM is on its way back into a draft. */
-export const isTakingBackAtom = Atom.family((environmentId: EnvironmentId) =>
+export const isTakingBackAtom = Atom.family((environmentId: EnvironmentId | null) =>
   Atom.make((get) => get(takeBacksAtom).some((entry) => entry.environmentId === environmentId)),
 );
 
@@ -103,7 +125,7 @@ function setTakeBacks(entries: ReadonlyArray<TakeBack>) {
 
 /** Asks for the message back into a draft. Goes on in the background and after a reload. */
 export function takeBack({ hostId, send }: CloudThreadSend) {
-  const { environmentId, projectId, state, threadId } = send;
+  const { environmentId, projectId, threadId } = send;
   if (appAtomRegistry.get(isTakingBackAtom(environmentId))) return;
   setTakeBacks([
     ...appAtomRegistry.get(takeBacksAtom),
@@ -114,9 +136,7 @@ export function takeBack({ hostId, send }: CloudThreadSend) {
       projectId,
       draftId: newDraftId(),
       newThreadId: newThreadId(),
-      // After an agent that cannot run, the user likely picks another one, which the VM can have.
-      keepsVm:
-        state.phase !== "failed" || !needsNewVm(state.failure) || needsAgentSignIn(state.failure),
+      keepsVm: canReuseVmAfterEdit(send),
       openFrom: window.location.href,
     },
   ]);
@@ -169,7 +189,7 @@ async function saveAttachments(
 /** False if the attachments have to wait until the machine answers again. */
 async function putInDraft(
   entry: TakeBack,
-  { launch, localWork, mayHaveArrived }: BoatDiscardSendResult,
+  { launch, localWork, localWorkChoice, mayHaveArrived, project }: BoatDiscardSendResult,
   router: AppRouter,
 ) {
   const { draftId, environmentId, hostId, newThreadId: threadId, projectId } = entry;
@@ -178,9 +198,24 @@ async function putInDraft(
   const message = launch.initialMessage;
   const isResumed = store.getDraftSession(draftId) !== null;
   if (!isResumed) {
-    const host = { environmentId: hostId, projectId };
-    const baseRef = launch.workspaceStrategy.baseRef ?? null;
-    createDraft(host, draftId, {
+    const source = { environmentId: project?.environmentId ?? hostId, projectId };
+    const original = readProject(source);
+    const description =
+      project ??
+      (original && cloudProjectWithSettings(original)) ??
+      (launch.workspaceStrategy.type === "root"
+        ? {
+            source: "empty" as const,
+            environmentId: hostId,
+            title: readProject(source)?.title ?? m(msg("No project")),
+          }
+        : undefined);
+    const placement = { source, starterId: hostId, ...(description && { project: description }) };
+    const baseRef =
+      launch.workspaceStrategy.type === "worktree"
+        ? (launch.workspaceStrategy.baseRef ?? null)
+        : null;
+    createDraft(source, draftId, {
       threadId,
       branch: baseRef,
       worktreePath: null,
@@ -197,10 +232,10 @@ async function putInDraft(
     const isTaken = next !== undefined && next !== entry.threadId;
     const goesToSameVm = entry.keepsVm && !mayHaveArrived && !isTaken;
     const cloud: CloudDraft = goesToSameVm
-      ? { environmentId, host, isStarted: true }
-      : { environmentId: cloudDraftEnvironmentId(threadId, projectId), host };
+      ? { environmentId, ...placement, isStarted: true }
+      : { environmentId: cloudDraftEnvironmentId(threadId, projectId), ...placement };
     store.setDraftThreadContext(draftId, {
-      cloud: withLocalWork(cloud, askedLocalWork(localWork)),
+      cloud: withLocalWork(cloud, localWorkChoice ?? askedLocalWork(localWork)),
     });
     store.setRuntimeMode(draftId, launch.runtimeMode);
     if (launch.modelSelection !== null) {
@@ -280,7 +315,7 @@ async function finishTakeBack(entry: TakeBack, router: AppRouter) {
   const result = await runAtomCommand(
     appAtomRegistry,
     boatEnvironment.discardSend,
-    { environmentId: hostId, input: { environmentId, threadId } },
+    { environmentId: hostId, input: { environmentId, threadId, acceptsThreadProjects: true } },
     QUIET,
   );
   // Without an answer the message may be back already, and only the machine still has its text.
@@ -291,14 +326,7 @@ async function finishTakeBack(entry: TakeBack, router: AppRouter) {
     if (!(await putInDraft(entry, result.value, router))) return;
     // The agent can be at work on a VM that may have the message.
     if (!entry.keepsVm && !result.value.mayHaveArrived) {
-      // While the message is listed, it counts as a use of the VM.
-      const isUnlisted = await waitForAtomValue({
-        registry: appAtomRegistry,
-        atom: threadSends.sendAtom(environmentId),
-        predicate: (next) => next?.send.threadId !== threadId,
-        timeoutMs: 5_000,
-      });
-      if (!isUnlisted && !isConnected(hostId)) return;
+      if (!(await isUnlisted(entry)) && !isConnected(hostId)) return;
       // Last, because this also removes the message and its attachments from the machine.
       endVm({ hostId, environmentId, threadId });
     }
@@ -342,27 +370,72 @@ export function startTakeBacks(router: AppRouter): () => void {
   );
 }
 
-/** Another client took the message back, so what the user typed here needs a draft of its own. */
+/**
+ * Somebody cancelled the move, or another client took the message back. What the user typed here
+ * goes to the original, or without one to a draft of its own.
+ */
 async function leaveTakenBackThread(
-  { hostId, send: { environmentId, projectId, threadId } }: CloudThreadSend,
+  {
+    hostId,
+    send: { environmentId, original, projectId, projectEnvironmentId, threadId },
+  }: typeof PendingSend.Type,
   router: AppRouter,
 ) {
   const threadRef = { environmentId, threadId };
   const isOpen = isThreadRoutePathname(router.state.location.pathname, threadRef);
   const store = useComposerDraftStore.getState();
-  if (!isOpen && !composerDraftHasUserContent(store.getComposerDraft(threadRef))) return;
-  const draftId = newDraftId();
-  createDraft({ environmentId: hostId, projectId }, draftId, { threadId: newThreadId() });
+  if (original) refreshMoveDrafts(threadRef, original);
+  const pending = store.getComposerDraft(threadRef);
+  const existing = original && store.getComposerDraft(original);
+  const draft = cancelledMoveDraft(
+    threadId,
+    existing && composerDraftHasUserContent(existing) ? existing.prompt : null,
+    pending?.prompt ?? "",
+    composerDraftHasNonPromptContent(pending),
+  );
+  if (original && draft.action !== "separate") {
+    if (composerDraftHasUserContent(pending)) {
+      if (draft.action === "append") {
+        store.setPrompt(original, draft.prompt);
+        store.clearComposerContent(threadRef);
+      } else {
+        store.moveComposerContent(threadRef, original);
+      }
+    }
+    if (!isOpen) return;
+    const params = buildThreadRouteParams(original);
+    await leaveThread(threadRef, () =>
+      router.navigate({ to: "/$environmentId/$threadId", params, replace: true }),
+    );
+    return;
+  }
+  if (!isOpen && !composerDraftHasUserContent(pending)) return;
+  const separate = draft.action === "separate" ? draft : null;
+  const draftId = separate ? DraftId.make(separate.draftId) : newDraftId();
+  createDraft({ environmentId: projectEnvironmentId ?? hostId, projectId }, draftId, {
+    threadId: separate ? ThreadId.make(separate.draftId) : newThreadId(),
+  });
   store.moveComposerContent(threadRef, draftId);
   if (isOpen) await leaveThread(threadRef, () => openDraft(router, draftId));
 }
 
 /** Keeps what the user typed when a thread that still starts moves to another VM or goes away. */
 export function startFollowingSends(router: AppRouter): () => void {
-  let previous: ReadonlyMap<EnvironmentId, CloudThreadSend> = new Map();
+  const saved = readSaved(MOVES_KEY, PendingMoves);
+  const pending = new Map(saved.map((entry) => [entry.send.threadId, entry]));
+  // A starter can come online with an empty list if another device cancelled while this one was closed.
+  const following = Atom.make((get) => {
+    const catalog = get(threadSends.catalogValueAtom);
+    const hosts = new Map(
+      [...enabledEnvironmentIds(catalog)]
+        .filter((id) => !isThreadMachine(catalog.entries.get(id)))
+        .map((id) => [id, get(cloudStateAtom(id))]),
+    );
+    return { sends: get(threadSends.sendsAtom), hosts };
+  });
   return appAtomRegistry.subscribe(
-    threadSends.sendsAtom,
-    (sends) => {
+    following,
+    ({ sends, hosts }) => {
       const store = useComposerDraftStore.getState();
       const vmOf = new Map([...sends].map(([vmId, { send }]) => [send.threadId, vmId]));
       for (const key of vmOf.size === 0 ? [] : Object.keys(store.draftsByThreadKey)) {
@@ -371,14 +444,41 @@ export function startFollowingSends(router: AppRouter): () => void {
         if (!from || !vmId || vmId === from.environmentId) continue;
         store.moveComposerContent(from, { environmentId: vmId, threadId: from.threadId });
       }
-      for (const [vmId, entry] of previous) {
-        const { state, threadId } = entry.send;
-        if (sends.has(vmId) || vmOf.has(threadId) || state.phase === "sent") continue;
-        if (isDeletedThread(threadId)) continue;
-        if (appAtomRegistry.get(isTakingBackAtom(vmId)) || !listsSends(entry.hostId)) continue;
+      for (const host of hosts.values()) {
+        if (host?.keptVms?.length) notifyKeptVms(host.keptVms);
+      }
+      let changed = false;
+      for (const [threadId, entry] of pending) {
+        const { hostId, send } = entry;
+        const cloud = hosts.get(hostId);
+        if (!cloud || !listsSends(hostId)) continue;
+        // The sidebar can hide a deleted move before its starter hears of the cancellation.
+        const current = cloud.sends.find((other) => other.threadId === threadId);
+        if (current?.environmentId === send.environmentId && current.state.phase !== "sent")
+          continue;
+        pending.delete(threadId);
+        if (send.original) changed = true;
+        if (vmOf.has(threadId) || (!send.original && isDeletedThread(threadId))) continue;
+        if (appAtomRegistry.get(isTakingBackAtom(send.environmentId))) continue;
+        if (cloud.moves?.some((move) => move.threadId === threadId)) continue;
         void leaveTakenBackThread(entry, router);
       }
-      previous = sends;
+      for (const { hostId, send } of sends.values()) {
+        if (send.state.phase === "sent" || pending.has(send.threadId)) continue;
+        pending.set(send.threadId, { hostId, send });
+        if (send.original) changed = true;
+      }
+      if (changed) {
+        try {
+          setLocalStorageItem(
+            MOVES_KEY,
+            [...pending.values()].filter(({ send }) => send.original),
+            PendingMoves,
+          );
+        } catch {
+          // This window can still restore the draft until it closes.
+        }
+      }
     },
     { immediate: true },
   );

@@ -9,6 +9,9 @@ import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
 import { announce } from "../lib/announce";
 
+const readMove = vi.hoisted(() => vi.fn());
+vi.mock("../boat/cloudMoveActions", () => ({ readMove }));
+
 const commands = vi.hoisted(() => ({
   pin: vi.fn(),
   unpin: vi.fn(),
@@ -261,6 +264,16 @@ describe("delete navigation", () => {
 });
 
 describe("settle and snooze Undo", () => {
+  it("reopens the original with a fresh timestamp when undoing settlement during a move", async () => {
+    await useThreadActions().settleThread(target);
+    readMove.mockReturnValueOnce({ delivered: true });
+    await currentUndo()();
+    expect(commands.unsettle).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, reason: "user" },
+    });
+  });
+
   it("re-pins and re-snoozes a thread that settling had cleared", async () => {
     const snoozedUntil = "2030-01-01T09:00:00.000Z";
     threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";

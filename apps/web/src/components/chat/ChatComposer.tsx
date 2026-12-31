@@ -2,7 +2,7 @@ import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
-import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+import { readDraftFile, saveVoiceRecording } from "../../lib/voiceRecordingStore";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -524,6 +524,9 @@ export interface ChatComposerProps {
   onPromptEdit: () => void;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
+  uploadEnvironmentId?: EnvironmentId;
+  providerEnvironmentId: EnvironmentId;
+  isCloudDraft: boolean;
   canOperateThread: boolean;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
@@ -767,6 +770,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const {
     composerDraftTarget,
     environmentId,
+    uploadEnvironmentId = environmentId,
+    providerEnvironmentId,
     canOperateThread,
     attachmentUploadsCapabilityKnown,
     supportsAttachmentUploads,
@@ -993,11 +998,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   })();
   const composerVideos = composerFiles.filter((file) =>
-    isPreviewableComposerVideo(file, environmentId),
+    isPreviewableComposerVideo(file, uploadEnvironmentId),
   );
   const composerOtherFiles = composerOtherFilesForPresentation(
     composerFiles,
-    environmentId,
+    uploadEnvironmentId,
     inlineFileIdSet,
   );
   const composerTerminalContexts = composerDraft.terminalContexts;
@@ -1045,6 +1050,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     if (preview) onExpandImage(preview);
   };
+  // Not `canOperateThread`, which is also true for a thread whose VM cannot take a file yet.
+  const canUpload = useCanOperateThreads(uploadEnvironmentId);
+  const canRetryUpload = uploadEnvironmentId === environmentId ? canOperateThread : canUpload;
   const composerContextActionsBase = {
     environmentId,
     cwd: gitCwd ?? undefined,
@@ -1060,13 +1068,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (queuedFile && isQueuedFileAttachment(queuedFile)) onFileOpen(queuedFile);
     },
     // Without it a failed file's name keeps opening its preview, as it did before the retry.
-    ...(canOperateThread
+    ...(canRetryUpload
       ? {
           retryFileUpload: (fileId: string) => {
             const file = composerFiles.find((candidate) => candidate.id === fileId);
             if (!file) return;
             retryAttachmentUpload({
-              environmentId,
+              environmentId: uploadEnvironmentId,
               image: file,
               draftTarget: attachmentDraftTarget,
             });
@@ -1082,10 +1090,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onExpandImage(localPreview);
           return;
         }
-        if (file.uploadedAttachmentId === undefined || file.uploadEnvironmentId !== environmentId) {
+        if (
+          file.uploadedAttachmentId === undefined ||
+          file.uploadEnvironmentId !== uploadEnvironmentId
+        ) {
           return;
         }
-        const persistedPreview = buildAttachmentVideoPreview(environmentId, {
+        const persistedPreview = buildAttachmentVideoPreview(uploadEnvironmentId, {
           type: "file",
           id: file.uploadedAttachmentId,
           name: file.name,
@@ -1117,7 +1128,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
-    environmentId,
+    environmentId: uploadEnvironmentId,
     uploadsByImageId,
   });
   const needsReattachFileCount = composerFiles.filter(composerFileNeedsReattach).length;
@@ -1129,7 +1140,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const fileCapabilityBlockReason = fileAttachmentCapabilityBlockReason(
     {
       files: composerFiles,
-      environmentId,
+      environmentId: uploadEnvironmentId,
       attachmentUploadsCapabilityKnown,
       supportsAttachmentUploads,
       maxFileAttachmentBytes,
@@ -1186,7 +1197,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const [savingKeys, setSavingKeys] = useState(false);
   const savingRef = useRef(false);
-  const isMachineAway = useIsMachineAway(environmentId);
+  const isMachineAway = useIsMachineAway(uploadEnvironmentId);
   const attachmentBlockReason =
     (keys.length
       ? duplicateNames
@@ -1213,7 +1224,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {
                 imageIds: [...composerImages, ...composerFiles].map((attachment) => attachment.id),
                 uploadsByImageId,
-                environmentId,
+                environmentId: uploadEnvironmentId,
               },
               m,
             )
@@ -1248,17 +1259,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
   const navigate = useNavigate();
 
-  // Not `canOperateThread`, which is also true for a thread whose VM cannot take a file yet.
-  const canUpload = useCanOperateThreads(environmentId);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores saved voice recordings from IndexedDB and starts or releases server attachment uploads as upload capability, limits and draft attachments change
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores saved files from IndexedDB and starts or releases server attachment uploads as upload capability, limits and draft attachments change
   useEffect(() => {
     let cancelled = false;
     const cancel = () => {
       cancelled = true;
     };
-    // In-app recordings keep their bytes in IndexedDB, so a reload restores them instead of asking to reattach.
+    // Recordings and files waiting for a cloud move have local bytes even without a server upload.
     for (const file of composerFiles.filter(composerFileNeedsReattach)) {
-      void readVoiceRecording(file).then((recovered) => {
+      void readDraftFile(file).then((recovered) => {
         if (!cancelled && recovered) {
           restoreComposerDraftFileBytes(attachmentDraftTarget, file.id, recovered);
         }
@@ -1280,7 +1289,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // Typing or sending wakes a machine. A file that a reload puts back into the composer does not.
     if (!canUpload || isMachineAway) return cancel;
     const fitsLimit = (file: ComposerFileAttachment) =>
-      fileFitsUploadLimit(file, maxFileAttachmentBytes, environmentId);
+      fileFitsUploadLimit(file, maxFileAttachmentBytes, uploadEnvironmentId);
     const invalidFiles = composerFiles.filter((file) => !fitsLimit(file));
     for (const attachment of attachmentsToReleaseOnUploadCapabilityLoss(invalidFiles)) {
       releaseAttachmentUpload(attachment.id);
@@ -1292,7 +1301,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         continue;
       }
       startAttachmentUpload({
-        environmentId,
+        environmentId: uploadEnvironmentId,
         image: attachment,
         draftTarget: attachmentDraftTarget,
       });
@@ -1304,7 +1313,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canUpload,
     composerFiles,
     composerImages,
-    environmentId,
+    uploadEnvironmentId,
     isMachineAway,
     maxFileAttachmentBytes,
     restoreComposerDraftFileBytes,
@@ -1350,21 +1359,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
         : undefined))
     : undefined;
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canManageProviders = useEnvironmentScope(providerEnvironmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
   const [addProviderRequest, setAddProviderRequest] = useState<{
     environmentId: EnvironmentId;
   } | null>(null);
-  const openAddProvider = useStableCallback(() => setAddProviderRequest({ environmentId }));
+  const openAddProvider = useStableCallback(() =>
+    setAddProviderRequest({ environmentId: providerEnvironmentId }),
+  );
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
-  const managedPolicy = useManagedPolicy(environmentId);
+  const managedPolicy = useManagedPolicy(providerEnvironmentId);
   // Same gate as Settings: a policy that allows no provider leaves nothing to add.
   const canAddProvider =
     canManageProviders && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
-    draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
+    draftRuntimeModeLimitsInstance(
+      selectedProviderEntry?.instanceId,
+      multipleModelSelections,
+      props.isCloudDraft,
+    ),
     gitCwd,
   );
   const runtimeModeLimits = useProviderRuntimeModeLimits(runtimeModeLimitsFor);
@@ -1856,10 +1871,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (records.length === 0) return null;
     const fragment = encodeComposerContextFragment({
       version: 1,
-      source: { environmentId, ...(activeThread ? { threadId: activeThread.id } : {}) },
+      source: {
+        environmentId: uploadEnvironmentId,
+        ...(activeThread && uploadEnvironmentId === environmentId
+          ? { threadId: activeThread.id }
+          : {}),
+      },
       records,
     });
-    if (fragment) rememberCopiedComposerAttachments(environmentId, copiedFiles);
+    if (fragment) rememberCopiedComposerAttachments(uploadEnvironmentId, copiedFiles);
     return fragment;
   };
   const copyComposerSnapshot = async (imageId: string) => {
@@ -3450,6 +3470,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     toggleStashMenuStable,
   } = useComposerStash({
     environmentId,
+    uploadEnvironmentId,
     linkedEnvironments,
     composerDraftTarget,
     promptRef,
@@ -3536,7 +3557,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         ledge={ledge}
-        environmentId={environmentId}
+        environmentId={providerEnvironmentId}
         projectId={activeProjectId}
         workspaceCwd={gitCwd}
         routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
@@ -5051,13 +5072,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         snapShotAnimations={settings.snapShotAnimations}
         supportsAttachmentUploads={supportsAttachmentUploads}
         maxFileAttachmentBytes={maxFileAttachmentBytes}
-        environmentId={environmentId}
+        environmentId={uploadEnvironmentId}
         attachmentDraftTarget={attachmentDraftTarget}
-        canOperateThread={canOperateThread}
+        canOperateThread={canRetryUpload}
         onCopySnapshot={copyComposerSnapshotStable}
         onSaveImageEdit={saveComposerImageEditStable}
         onExpandImage={onExpandImage}
-        onFileOpen={onFileOpen}
+        onFileOpen={(attachment) => {
+          if (uploadEnvironmentId === environmentId) return onFileOpen(attachment);
+          const preview = buildAttachmentVideoPreview(uploadEnvironmentId, attachment);
+          if (preview) onExpandImage(preview);
+        }}
         onRemoveImage={removeComposerImage}
         onRemoveFile={removeComposerFileFromDraft}
       />
@@ -5070,9 +5095,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         supportsAttachmentUploads={supportsAttachmentUploads}
         maxFileAttachmentBytes={maxFileAttachmentBytes}
         fileStagingLimit={fileStagingLimit}
-        environmentId={environmentId}
+        environmentId={uploadEnvironmentId}
         attachmentDraftTarget={attachmentDraftTarget}
-        canOperateThread={canOperateThread}
+        canOperateThread={canRetryUpload}
         onPreviewFile={setPreviewFileId}
         onRemoveFile={removeComposerFileFromDraft}
       />
@@ -5568,7 +5593,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {isStashMenuOpen && !composerMenuOpen && (
                 <ComposerCommandMenuLayer anchor={composerMenuAnchor} canOverflowTop>
                   <ComposerStashMenu
-                    environmentId={environmentId}
+                    environmentId={providerEnvironmentId}
                     composerFormRef={composerFormRef}
                     entries={stashQueue}
                     stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {

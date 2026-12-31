@@ -116,8 +116,7 @@ export const make = Effect.fn("ThreadVmCopy.make")(function* (request: ThreadVmR
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const { findCheckout, listThreads } = yield* makeThreadVmThreads;
-  const packWork = yield* ThreadWorkPack.make;
+  const { readWork, listThreads } = yield* makeThreadVmThreads(request);
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const folder = path.join(stateDir, THREAD_COPY_FOLDER);
@@ -180,24 +179,13 @@ export const make = Effect.fn("ThreadVmCopy.make")(function* (request: ThreadVmR
     t3Version: packageJson.version,
     environmentId: request.environmentId,
     project: { id: request.project.id, title: request.project.title },
-    repository: request.project.repositoryUrl.replace(/^https:\/\/github\.com\//, ""),
+    ...(request.project.environmentId && { projectEnvironmentId: request.project.environmentId }),
+    ...(request.project.source && { source: request.project.source }),
+    repository:
+      request.project.source === "empty" || request.project.source === "files"
+        ? ""
+        : request.project.repositoryUrl.replace(/^https:\/\/github\.com\//, ""),
   };
-
-  /** `last` is the copy from before this stop, whose file stays when nothing changed. */
-  const readWork = Effect.fn("ThreadVmCopy.readWork")(function* (
-    thread: OrchestrationV2ThreadShell,
-    last: ThreadCopyManifest | null,
-  ) {
-    const cwd = yield* findCheckout(thread);
-    if (cwd === undefined) return ThreadWorkPack.unreadableWork("no-checkout");
-    const file = last?.files.find(({ kind }) => kind === "work") ?? null;
-    return yield* packWork({
-      cwd,
-      threadId: thread.id,
-      folder,
-      previous: last !== null && last.thread?.id === thread.id ? { work: last.work, file } : null,
-    });
-  });
 
   /** The file of the last copy if nothing happened in the thread since. */
   const lastConversation = Effect.fnUntraced(function* (threadId: ThreadId, sequence: number) {
@@ -286,7 +274,11 @@ export const make = Effect.fn("ThreadVmCopy.make")(function* (request: ThreadVmR
       startedAt: number,
     ) {
       const leftMs = startedAt + WRITE_LIMIT_MS - (yield* Clock.currentTimeMillis);
-      const { file, work } = yield* readWork(thread, last).pipe(
+      const previous =
+        last !== null && last.thread?.id === thread.id
+          ? { work: last.work, file: last.files.find(({ kind }) => kind === "work") ?? null }
+          : null;
+      const { file, work } = yield* readWork(thread, folder, previous).pipe(
         Effect.timeout(Math.min(WORK_LIMIT_MS, leftMs)),
         Effect.catch((cause) => {
           const reason = cause._tag === "TimeoutError" ? "timed-out" : "failed";

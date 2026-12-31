@@ -19,7 +19,7 @@ import { cloneRemotes } from "./LocalWork.ts";
 import { readBundleHeader, type ThreadBundle } from "./threadBundle.ts";
 import { BUNDLE_REF } from "./ThreadVmLocalWork.ts";
 
-const BRANCH_PREFIX = "t3code/cloud/";
+export const BRANCH_PREFIX = "t3code/cloud/";
 const MAX_BRANCHES_OF_A_NAME = 100;
 /** A small file can unpack into any size, or into a folder that contains itself many times. */
 const MAX_OBJECTS = 200_000;
@@ -340,6 +340,9 @@ const make = Effect.gen(function* () {
     function* (input: BoatCreateThreadBranchInput) {
       const { cwd, remotes, repository } = yield* readProject(input);
       const work = yield* copies.takeWork(input);
+      if (input.expectedFingerprint && input.expectedFingerprint !== work.fingerprint) {
+        return yield* failed("not-here-yet");
+      }
       if (work.repository.toLowerCase() !== repository.toLowerCase()) {
         return yield* failed("other-repository");
       }
@@ -348,7 +351,8 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => failed("not-here-yet", cause)),
       );
       if (bundle === null) return yield* failed("not-accepted");
-      const { savedAt } = work;
+      const { savedAt, fingerprint } = work;
+      const saved = { savedAt, ...(fingerprint && { fingerprint }) };
       const commonDir = yield* read(cwd, [
         "rev-parse",
         "--path-format=absolute",
@@ -358,7 +362,7 @@ const make = Effect.gen(function* () {
         commonDir,
         Effect.gen(function* () {
           const existing = yield* findBranch(cwd, bundle.head);
-          if (existing !== undefined) return { branch: existing, created: false, savedAt };
+          if (existing !== undefined) return { branch: existing, created: false, ...saved };
           const store = yield* makeStore(cwd, work.folder);
           const missing = yield* fetchBases(cwd, store, remotes, bundle.bases);
           yield* unpack(cwd, store, work, bundle);
@@ -379,7 +383,7 @@ const make = Effect.gen(function* () {
             { raisesOomScore: true },
           );
           const branch = yield* makeBranch(cwd, work.title, bundle.head);
-          return { branch, created: true, savedAt };
+          return { branch, created: true, ...saved };
         }),
       );
     },

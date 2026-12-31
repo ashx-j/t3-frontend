@@ -94,7 +94,9 @@ interface FakeVm {
   readonly commands: Array<string>;
   handOvers: number;
   /** For each hand-over of settings, whether it was for the project that the VM was forked for. */
-  readonly settings: Array<boolean>;
+  readonly settings: Array<
+    Parameters<AgentFiles.AgentFiles["Service"]["handOverSettings"]>[0]["projectScope"]
+  >;
 }
 
 /**
@@ -107,6 +109,9 @@ const fakeBoat = (options: {
   readonly environment?: string;
   /** Runs once the new VM is there, before Boat's answer to the fork. */
   readonly beforeForkAnswer?: Effect.Effect<void>;
+  /** The server's `T3_BOAT_LABELS`. */
+  readonly labels?: string;
+  readonly autoStopMinutes?: string;
 }) => {
   const sandboxes = new Map<string, FakeVm>();
   const calls = { lists: 0, resumes: new Array<ResumeInput>() };
@@ -213,6 +218,13 @@ const fakeBoat = (options: {
     runCommand: ({ sandboxId, command }) =>
       Effect.gen(function* () {
         const sandbox = sandboxes.get(sandboxId)!;
+        if (sandbox.state === "archived") {
+          return yield* new BoatApi.BoatConflictError({
+            operation: "runCommand",
+            code: "sandbox_not_ready",
+            retryAfterSeconds: null,
+          });
+        }
         const answer = (stdout: string) => ({ stdout, stderr: "", exitCode: 0, timedOut: false });
         if (command.startsWith("cat ")) {
           return answer(
@@ -269,8 +281,8 @@ const fakeBoat = (options: {
               sandboxes.get(sandboxId)!.handOvers++;
             }),
           needsSettings: () => Effect.succeed(false),
-          handOverSettings: ({ sandboxId, isProjectConfirmed }) =>
-            Effect.sync(() => void sandboxes.get(sandboxId)!.settings.push(isProjectConfirmed)),
+          handOverSettings: ({ sandboxId, projectScope }) =>
+            Effect.sync(() => void sandboxes.get(sandboxId)!.settings.push(projectScope)),
           problems: Stream.empty,
           forget: () => Effect.void,
         }),
@@ -288,7 +300,14 @@ const fakeBoat = (options: {
             environment: options.environment ?? "base",
           }),
         }),
-        ConfigProvider.layer(ConfigProvider.fromUnknown({ T3_BOAT_LABELS: "t3boat=dev" })),
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            T3_BOAT_LABELS: options.labels ?? "t3boat=dev",
+            ...(options.autoStopMinutes && {
+              T3_BOAT_VM_AUTO_STOP_MINUTES: options.autoStopMinutes,
+            }),
+          }),
+        ),
       ),
     ),
   );
@@ -325,6 +344,36 @@ const within = <A, E, R>(minutes: number, effect: Effect.Effect<A, E, R>) =>
   });
 
 it.layer(layerProject)("BoatThreadVms", (it) => {
+  it.effect(
+    "gives a sender the address before boot and wakes after a registration conflict",
+    () => {
+      const { sandboxes, calls, layer } = fakeBoat({
+        autoStopMinutes: "30",
+        onServerStart: (box, count) => {
+          if (count > 1) becomesReady(box);
+        },
+      });
+      return Effect.gen(function* () {
+        const vms = yield* BoatThreadVms.BoatThreadVms;
+        const transfer = yield* vms.transferVm(input("vm-1"));
+        assert.equal(transfer.address, "https://box-1-3773.on.boat.dev");
+        const box = sandboxes.get("box-1")!;
+        assert.equal(box.fork.ttlSeconds, 1800);
+        assert.equal(
+          (yield* decodeThreadVmRequest(box.fork.env!.T3_BOAT_VM!)).autoStopSeconds,
+          1800,
+        );
+        assert.isFalse(box.serving);
+        becomesReady(box);
+        yield* within(1, transfer.ready);
+        box.state = "archived";
+        assert.isNull(yield* within(1, transfer.run("register")));
+        assert.lengthOf(calls.resumes, 1);
+        assert.equal((yield* transfer.run("register"))?.exitCode, 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("starts a VM when the template's Boat environment was deleted", () => {
     const { sandboxes, layer } = fakeBoat({ onServerStart: becomesReady, environment: "deleted" });
     return Effect.gen(function* () {
@@ -378,6 +427,8 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
           project: {
             id: PROJECT,
             title: "Web app",
+            environmentId: vm("env-local"),
+            source: "github",
             repositoryUrl: "https://github.com/Me/App",
             subdirectory: "packages/web",
             scripts: [],
@@ -387,6 +438,57 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("keeps a foreign project separate at fork, delivery and wake", () => {
+    const projectId = ProjectId.make("foreign");
+    const { sandboxes, layer } = fakeBoat({
+      onServerStart: (sandbox) => {
+        becomesReady(sandbox);
+        sandbox.record = { ...sandbox.record, projectId };
+      },
+    });
+    const project = {
+      source: "github" as const,
+      environmentId: vm("elsewhere"),
+      title: "Other",
+      repositoryUrl: "https://github.com/owner/other",
+      subdirectory: "packages/web",
+      scripts: [
+        {
+          id: "run",
+          name: "Run",
+          command: "echo hello",
+          icon: "play" as const,
+          runOnWorktreeCreate: true,
+        },
+      ],
+    };
+    const external = { ...input("vm-1"), project, projectId };
+    return Effect.gen(function* () {
+      const { ready, start, signIn, wake } = yield* BoatThreadVms.BoatThreadVms;
+      const collision = yield* Effect.flip(ready({ ...input("vm-1"), project }));
+      assert.strictEqual(collision.failure.reason, "project-failed");
+      assert.strictEqual(sandboxes.size, 0);
+      yield* start(external);
+      yield* awaitProjectRead("vm-1");
+      yield* within(1, ready(external));
+      const sandbox = sandboxes.get("box-1")!;
+      const request = yield* decodeThreadVmRequest(sandbox.fork.env!.T3_BOAT_VM!);
+      assert.deepStrictEqual(request.project, { id: projectId, ...project });
+      assert.notDeepEqual(request.author, AUTHOR);
+      const refused = yield* signIn({
+        ...external,
+        project: { ...project, subdirectory: "elsewhere" },
+        repairs: false,
+        branch: null,
+        ttlMinutes: 5,
+      }).pipe(Effect.scoped, Effect.flip);
+      assert.strictEqual(refused.failure.reason, "project-failed");
+      sandbox.state = "archived";
+      yield* within(1, wake({ environmentId: external.environmentId, repairs: true }));
+      assert.deepStrictEqual(sandbox.settings, ["external"]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("tries again on the same VM after a failure, while another VM hangs", () => {
     const { sandboxes, layer } = fakeBoat({
@@ -497,14 +599,21 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
         assert.strictEqual(sandbox.state, "ready");
 
         sandbox.state = "archived";
-        const signIn = BoatThreadVms.BoatThreadVms.use(({ signIn }) =>
+        const signIn = BoatThreadVms.BoatThreadVms.use(({ signIn, onBoat }) =>
           signIn({
             environmentId: vm("vm-1"),
             projectId: PROJECT,
             repairs: false,
             ttlMinutes: 5,
             branch: null,
-          }),
+          }).pipe(
+            Effect.tap(() =>
+              onBoat.pipe(
+                Stream.filter((list) => list?.sandboxes.get("vm-1")?.state === "ready"),
+                Stream.runHead,
+              ),
+            ),
+          ),
         ).pipe(Effect.scoped);
         const { token } = yield* within(1, signIn).pipe(Effect.provide(layer));
         assert.strictEqual(Redacted.value(token), TOKEN);
@@ -677,7 +786,7 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
       sandbox.stopsAfterList = true;
       yield* within(1, wake({ environmentId: vm("vm-1"), repairs: true }));
       assert.strictEqual(sandbox.handOvers, 3);
-      assert.deepStrictEqual(sandbox.settings, [true, false]);
+      assert.deepStrictEqual(sandbox.settings, ["local", "unconfirmed"]);
 
       // The look at the list finds it while another machine already wakes it.
       sandbox.state = "provisioning";
@@ -849,7 +958,7 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
   it.effect("reads this server's VMs from one list and wakes none", () => {
     const { sandboxes, calls, layer } = fakeBoat({ onServerStart: becomesReady });
     return Effect.gen(function* () {
-      const { read, wake } = yield* BoatThreadVms.BoatThreadVms;
+      const { read, wake, exists } = yield* BoatThreadVms.BoatThreadVms;
       for (const name of ["vm-1", "vm-2", "vm-3", "vm-4", "vm-5", "vm-6"]) yield* startVm(name);
       Object.assign(sandboxes.get("box-1")!, {
         state: "archived",
@@ -881,6 +990,8 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
       ]);
       assert.strictEqual(calls.lists, 1);
       assert.deepStrictEqual(calls.resumes, []);
+      assert.isTrue(yield* exists(vm("vm-1")));
+      assert.isFalse(yield* exists(vm("vm-2")));
       // It failed after a look at the list, and a repair of it takes a user.
       const failed = { environmentId: vm("vm-4") };
       yield* Effect.flip(within(1, wake({ ...failed, repairs: false })));
@@ -903,6 +1014,22 @@ it.layer(layerProject)("BoatThreadVms", (it) => {
         within(1, wake({ environmentId: vm("vm-2"), repairs: true })),
       );
       assert.deepStrictEqual(lost.failure, { reason: "vm-failed" });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves the VMs of a server under development alone", () => {
+    const { sandboxes, calls, layer } = fakeBoat({ onServerStart: becomesReady, labels: "" });
+    return Effect.gen(function* () {
+      const { read, wake } = yield* BoatThreadVms.BoatThreadVms;
+      for (const name of ["vm-1", "vm-2"]) yield* startVm(name);
+      sandboxes.get("box-2")!.labels = { t3boat: "dev" };
+      sandboxes.get("box-2")!.state = "archived";
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* read, [
+        { environmentId: vm("vm-1"), power: "awake", wakesAt: null },
+      ]);
+      yield* Effect.flip(within(1, wake({ environmentId: vm("vm-2"), repairs: true })));
+      assert.deepStrictEqual(calls.resumes, []);
     }).pipe(Effect.provide(layer));
   });
 

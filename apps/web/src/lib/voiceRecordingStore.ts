@@ -53,23 +53,29 @@ async function withStore<A>(
   return request?.result;
 }
 
-function referencedRecordingNames(): Set<string> {
+const draftFileKey = (id: string) => `draft/${id}`;
+
+function referencedFileKeys(): Set<string> {
   const names = new Set<string>();
+  const keep = (file: { readonly name: string; readonly id: string }) => {
+    names.add(file.name);
+    names.add(draftFileKey(file.id));
+  };
   for (const draft of Object.values(useComposerDraftStore.getState().draftsByThreadKey)) {
-    for (const file of draft.files) names.add(file.name);
+    for (const file of draft.files) keep(file);
   }
   // Other tabs' drafts reach this tab only through storage.
   for (const draft of readStoredComposerDrafts()) {
-    for (const file of draft.files ?? []) names.add(file.name);
+    for (const file of draft.files ?? []) keep(file);
   }
   for (const entry of usePromptStashStore.getState().entries) {
-    for (const file of entry.files ?? []) names.add(file.name);
+    for (const file of entry.files ?? []) keep(file);
   }
   return names;
 }
 
 async function pruneRecordings(now: number): Promise<void> {
-  const keep = referencedRecordingNames();
+  const keep = referencedFileKeys();
   await withStore("readwrite", (store) => {
     const request = store.openCursor();
     request.addEventListener("success", () => {
@@ -86,30 +92,53 @@ async function pruneRecordings(now: number): Promise<void> {
 
 /** Recording names are unique (`recording-<ms>.wav`), so the name keys the bytes. */
 export function saveVoiceRecording(file: File): void {
+  saveFile(file.name, file);
+}
+
+/** A file attached before the machine is ready has no server upload to restore after a reload. */
+export function saveDraftFile(id: string, file: File): void {
+  saveFile(draftFileKey(id), file);
+}
+
+function saveFile(key: string, file: File): void {
   if (typeof indexedDB === "undefined") return;
   const now = Date.now();
   const entry: StoredRecording = { file, savedAt: now };
-  void withStore("readwrite", (store) => store.put(entry, file.name))
+  void withStore("readwrite", (store) => store.put(entry, key))
     .then(() => pruneRecordings(now))
     .catch(() => undefined);
 }
 
-export async function readVoiceRecording(file: {
+export async function readDraftFile(file: {
+  readonly id: string;
   readonly name: string;
   readonly sizeBytes: number;
 }): Promise<File | null> {
+  const saved = await readFile(draftFileKey(file.id), file.sizeBytes);
+  return saved?.name === file.name ? saved : readVoiceRecording(file);
+}
+
+export function readVoiceRecording(file: {
+  readonly name: string;
+  readonly sizeBytes: number;
+}): Promise<File | null> {
+  return readFile(file.name, file.sizeBytes);
+}
+
+async function readFile(key: string, sizeBytes: number): Promise<File | null> {
   if (typeof indexedDB === "undefined") return null;
   try {
-    const entry = (await withStore("readonly", (store) => store.get(file.name))) as
-      | StoredRecording
-      | undefined;
-    return entry?.file instanceof File && entry.file.size === file.sizeBytes ? entry.file : null;
+    const entry = await withStore<StoredRecording>("readonly", (store) => store.get(key));
+    return entry?.file instanceof File && entry.file.size === sizeBytes ? entry.file : null;
   } catch {
     return null;
   }
 }
 
-export function forgetVoiceRecording(name: string): void {
+export function forgetVoiceRecording(name: string, fileId?: string): void {
   if (typeof indexedDB === "undefined") return;
-  void withStore("readwrite", (store) => store.delete(name)).catch(() => undefined);
+  void withStore("readwrite", (store) => {
+    store.delete(name);
+    if (fileId) store.delete(draftFileKey(fileId));
+  }).catch(() => undefined);
 }

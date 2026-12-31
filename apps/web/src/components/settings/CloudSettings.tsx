@@ -136,24 +136,19 @@ function CloudThreadsRows({ environment }: { readonly environment: EnvironmentPr
   );
 }
 
-function CloudThreadsRow({
-  environmentId,
-  saveCommands,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly saveCommands: () => Promise<boolean>;
-}) {
-  const m = useMessages();
+export function useTemplateSetup(
+  environmentId: EnvironmentId,
+  saveCommands?: () => Promise<boolean>,
+) {
   const gt = useGT();
   const canSetUp = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const cloud = useEnvironmentQuery(boatEnvironment.cloud({ environmentId, input: {} }), m);
   const setUpTemplate = useAtomCommand(boatEnvironment.setUpTemplate, { reportFailure: false });
   const [requestFailed, setRequestFailed] = useState(false);
 
   const setUp = async (input: BoatSetUpTemplateInput = {}) => {
     setRequestFailed(false);
     // The field says it itself when that fails.
-    if (!(await saveCommands())) return;
+    if (saveCommands && !(await saveCommands())) return;
     const result = await setUpTemplate({ environmentId, input });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) setRequestFailed(true);
   };
@@ -171,6 +166,20 @@ function CloudThreadsRow({
     ? problem(gt`Couldn’t start the setup. Check your connection and try again.`)
     : undefined;
 
+  return { button, problem, setUp, requestProblem };
+}
+
+function CloudThreadsRow({
+  environmentId,
+  saveCommands,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly saveCommands: () => Promise<boolean>;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const cloud = useEnvironmentQuery(boatEnvironment.cloud({ environmentId, input: {} }), m);
+  const { button, problem, setUp, requestProblem } = useTemplateSetup(environmentId, saveCommands);
   const template: BoatTemplate | null = cloud.data?.template ?? null;
   if (cloud.error !== null || template?.status === "unavailable") {
     return (
@@ -412,11 +421,13 @@ function AccountRows({ account }: { readonly account: BoatAccount }) {
   );
 }
 
-function BoatKeyRow({
+export function BoatKeyRow({
+  inline = false,
   environment,
   saved,
 }: {
   readonly environment: EnvironmentPresentation;
+  readonly inline?: boolean;
   readonly saved: SettingsSecretValue;
 }) {
   const { environmentId, label, serverConfig } = environment;
@@ -489,6 +500,101 @@ function BoatKeyRow({
     setBusy(false);
   };
 
+  const form = (
+    <form
+      className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-96"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {sources.length > 0 ? (
+        <SecretSourceSelect
+          value={sourceId}
+          sources={sources}
+          label={gt`${{ company: "Boat" }} API key`}
+          disabled={busy}
+          onValueChange={(next) => {
+            setSourceId(next);
+            setDraft("");
+            setError(null);
+          }}
+        />
+      ) : null}
+      <div className="min-w-0 flex-1">
+        {source !== null ? (
+          <Input
+            key={source.id}
+            id={inputId}
+            size="sm"
+            placeholder={source.referencePlaceholder}
+            value={draft}
+            disabled={busy}
+            autoFocus={replacing}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError(null);
+            }}
+          />
+        ) : (
+          <SecretInput
+            id={inputId}
+            size="sm"
+            placeholder={gt`Enter API key`}
+            value={draft}
+            disabled={busy}
+            autoFocus={replacing}
+            maxLength={4096}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError(null);
+            }}
+          />
+        )}
+      </div>
+      {replacing && !inline ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setReplacing(false);
+            setDraft("");
+            setError(null);
+          }}
+        >
+          <T>Cancel</T>
+        </Button>
+      ) : null}
+      <Button type="submit" size="sm" disabled={busy || apiKey === undefined}>
+        {busy ? gt`Checking…` : gt`Save`}
+      </Button>
+    </form>
+  );
+  const createKey = (
+    <InlineButton render={<a href={BOAT_API_KEYS_URL} target="_blank" rel="noreferrer noopener" />}>
+      <T>Create a key in Boat</T>
+      <ExternalLinkIcon aria-hidden className="size-3" />
+    </InlineButton>
+  );
+  if (inline)
+    return (
+      <div className="grid gap-1.5">
+        <label className="sr-only" htmlFor={inputId}>{gt`API key`}</label>
+        {form}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {createKey}
+          {error || invalidDraft ? (
+            <span role="alert" className="text-destructive">
+              {error ?? invalidDraft}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    );
   return (
     <>
       <SettingsRow
@@ -507,78 +613,7 @@ function BoatKeyRow({
         }
         control={
           editing ? (
-            <form
-              className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-96"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void save();
-              }}
-            >
-              {sources.length > 0 ? (
-                <SecretSourceSelect
-                  value={sourceId}
-                  sources={sources}
-                  label={gt`${{ company: "Boat" }} API key`}
-                  disabled={busy}
-                  onValueChange={(next) => {
-                    setSourceId(next);
-                    setDraft("");
-                    setError(null);
-                  }}
-                />
-              ) : null}
-              <div className="min-w-0 flex-1">
-                {source !== null ? (
-                  <Input
-                    key={source.id}
-                    id={inputId}
-                    size="sm"
-                    placeholder={source.referencePlaceholder}
-                    value={draft}
-                    disabled={busy}
-                    autoFocus={replacing}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => {
-                      setDraft(event.target.value);
-                      setError(null);
-                    }}
-                  />
-                ) : (
-                  <SecretInput
-                    id={inputId}
-                    size="sm"
-                    placeholder={gt`Enter API key`}
-                    value={draft}
-                    disabled={busy}
-                    autoFocus={replacing}
-                    maxLength={4096}
-                    onChange={(event) => {
-                      setDraft(event.target.value);
-                      setError(null);
-                    }}
-                  />
-                )}
-              </div>
-              {replacing ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    setReplacing(false);
-                    setDraft("");
-                    setError(null);
-                  }}
-                >
-                  <T>Cancel</T>
-                </Button>
-              ) : null}
-              <Button type="submit" size="sm" disabled={busy || apiKey === undefined}>
-                {busy ? gt`Checking…` : gt`Save`}
-              </Button>
-            </form>
+            form
           ) : (
             <>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
@@ -598,12 +633,7 @@ function BoatKeyRow({
       >
         {editing && editable ? (
           <div className="grid justify-items-start gap-2 pt-2 pb-2 text-xs text-muted-foreground">
-            <InlineButton
-              render={<a href={BOAT_API_KEYS_URL} target="_blank" rel="noreferrer noopener" />}
-            >
-              <T>Create a key in Boat</T>
-              <ExternalLinkIcon aria-hidden className="size-3" />
-            </InlineButton>
+            {createKey}
             <CommandBlock wrap command={BOAT_KEY_COMMAND} className="w-full" />
           </div>
         ) : null}

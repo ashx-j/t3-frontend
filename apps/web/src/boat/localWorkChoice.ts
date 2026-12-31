@@ -15,7 +15,7 @@ export function ownLocalWork(
   draftId: DraftId,
   { environmentId, projectId }: ScopedProjectRef,
 ): Pick<CloudDraft, "localWork"> {
-  const { host, localWork } = ownChoices.get(draftId) ?? {};
+  const { source: host, localWork } = ownChoices.get(draftId) ?? {};
   return localWork && host?.environmentId === environmentId && host.projectId === projectId
     ? { localWork }
     : {};

@@ -666,11 +666,12 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
+    const uploadEnvironmentId = input.cloudSend?.starterId ?? environmentId;
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
     ) =>
       startMessageUploads({
-        environmentId,
+        environmentId: uploadEnvironmentId,
         images: attachments,
         draftTarget: composerDraftTarget,
       });
@@ -1243,7 +1244,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const readLiveAttachmentCapabilities = () =>
-      liveAttachmentCapabilities(environmentId, composerFilesSnapshot, m);
+      liveAttachmentCapabilities(uploadEnvironmentId, composerFilesSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets(
@@ -1526,12 +1527,12 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    const machineReady = awaitSleepingMachine(environmentId, () => {
+    const machineReady = awaitSleepingMachine(uploadEnvironmentId, () => {
       if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
     });
     const turnAttachmentsPromise = machineReady.then(() =>
       prepareTurnAttachments({
-        environmentId,
+        environmentId: uploadEnvironmentId,
         attachments: composerAttachmentsSnapshot,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         draftTarget: composerDraftTarget,

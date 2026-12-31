@@ -13,9 +13,18 @@ import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, type M } from "gt-i18n";
 
+import {
+  prepareProjectWork,
+  refreshProjectWork,
+  sendProjectFiles,
+} from "../boat/machineTransfer.ts";
+import { readConversation, settleOriginal } from "../boat/threadMove.ts";
+import { makeThreadBranch } from "../boat/threadResult.ts";
+import type { EnvironmentSessions } from "./environmentSessions.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { type Marked, withI18nMessage } from "../errors/translatable.ts";
 import { awaitSession, resendAfterSocketLoss } from "../operations/commands.ts";
@@ -23,7 +32,9 @@ import type * as Persistence from "../platform/persistence.ts";
 import { request, requestGuarded } from "../rpc/client.ts";
 import { secretRequestReference, type SecretRequestSource } from "../secretRequest.ts";
 import {
+  createEnvironmentCommand,
   createEnvironmentRpcCommand,
+  createRuntimeCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
@@ -60,7 +71,14 @@ export const BOAT_BILLING_URL = "https://boat.dev/dashboard?tab=billing";
 export const BOAT_KEY_COMMAND = `boat api-key create t3-code --ttl 365d --actions ${BOAT_KEY_ACTIONS.join(",")}`;
 
 export function createBoatEnvironmentAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
+  runtime: Atom.AtomRuntime<
+    | EnvironmentRegistry
+    | EnvironmentSessions
+    | Persistence.EnvironmentCacheStore
+    | HttpClient.HttpClient
+    | R,
+    E
+  >,
 ) {
   return {
     /** The account behind the saved key. Needs `settings:write`, like `checkKey`. */
@@ -108,10 +126,40 @@ export function createBoatEnvironmentAtoms<R, E>(
       tag: BOAT_WS_METHODS.sendThread,
       execute: sendCloudThread,
     }),
+    refreshProjectWork: createRuntimeCommand(runtime, {
+      label: "environment-data:boat:refresh-project-work",
+      execute: refreshProjectWork,
+    }),
+    prepareProjectWork: createRuntimeCommand(runtime, {
+      label: "environment-data:boat:prepare-project-work",
+      execute: prepareProjectWork,
+    }),
+    sendProjectFiles: createRuntimeCommand(runtime, {
+      label: "environment-data:boat:send-project-files",
+      execute: sendProjectFiles,
+    }),
     retrySend: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:boat:retry-send",
       tag: BOAT_WS_METHODS.retrySend,
       execute: (input) => sendRequest(requestGuarded(BOAT_WS_METHODS.retrySend, input)),
+    }),
+    /** The conversation of a thread that moves to Cloud. Null while the thread works. */
+    readConversation: createEnvironmentCommand(runtime, {
+      label: "environment-data:boat:read-conversation",
+      execute: readConversation,
+    }),
+    settleOriginal: createEnvironmentCommand(runtime, {
+      label: "environment-data:boat:settle-original",
+      execute: settleOriginal,
+    }),
+    confirmMove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:confirm-move",
+      tag: BOAT_WS_METHODS.confirmMove,
+    }),
+    discardMove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:discard-move",
+      tag: BOAT_WS_METHODS.discardMove,
+      execute: (input) => sendRequest(requestGuarded(BOAT_WS_METHODS.discardMove, input)),
     }),
     discardSend: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:boat:discard-send",
@@ -161,9 +209,9 @@ export function createBoatEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
-    createThreadBranch: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:boat:create-thread-branch",
-      tag: BOAT_WS_METHODS.createThreadBranch,
+    makeThreadBranch: createRuntimeCommand(runtime, {
+      label: "environment-data:boat:make-thread-branch",
+      execute: makeThreadBranch,
     }),
     /** What GitHub lacks of a draft's base. Runs Git, so only for a draft that goes to Cloud, on each mount. */
     localWork: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -219,6 +267,8 @@ export function boatProblemText(problem: BoatProblem, resolve: M = mSource): str
 /** The error's own sentence, marked for translation. */
 function threadSendErrorText({ failure }: BoatThreadSendError): Marked {
   switch (failure.reason) {
+    case "invalid-workspace":
+      return msg("The workspace does not match this project.");
     case "other-send":
       return msg("Cloud already has another message for this thread.");
     case "not-saved":
@@ -238,9 +288,8 @@ function threadSendErrorText({ failure }: BoatThreadSendError): Marked {
     case "project-not-found":
       return msg("This project is no longer on your machine. Add it again, then send again.");
     case "project-not-on-github":
-      return msg("This project has no GitHub repository. Publish it, then send again.");
     case "no-commit-on-github":
-      return msg("This branch shares no commit with GitHub. Push it, then send again.");
+      return msg("Cloud needs an update.");
     case "local-work-conflicts":
       return msg(
         "Your checkout has unresolved conflicts or an unfinished merge. Finish that, then send again.",
@@ -251,9 +300,7 @@ function threadSendErrorText({ failure }: BoatThreadSendError): Marked {
       if (failure.hasUncommitted) {
         return msg`Local work is ${{ size }} MB. The limit is ${{ limit }} MB.`;
       }
-      return failure.githubBranch === null
-        ? msg`Unpushed commits are ${{ size }} MB. The limit is ${{ limit }} MB. Push the branch, then send again.`
-        : msg`Unpushed commits are ${{ size }} MB. The limit is ${{ limit }} MB.`;
+      return msg`Unpushed commits are ${{ size }} MB. The limit is ${{ limit }} MB.`;
     }
     case "local-work-unreadable":
       return msg`Git could not read your local work. ${{ reason: failure.message }}`;

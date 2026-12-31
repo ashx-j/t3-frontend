@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, NonNegativeInt, ThreadId } from "../baseSchemas.ts";
+import { EnvironmentId, MessageId, NonNegativeInt, ThreadId } from "../baseSchemas.ts";
 import { BoatProblem } from "./account.ts";
 import { BoatThreadWork } from "./threadCopy.ts";
 import { readUnknownAs } from "./unknown.ts";
@@ -121,11 +121,16 @@ export const BoatThreadLosses = Schema.Struct({
 });
 export type BoatThreadLosses = typeof BoatThreadLosses.Type;
 
-export const BoatReadThreadPresenceInput = Schema.Struct({ threadId: ThreadId });
+export const BoatReadThreadPresenceInput = Schema.Struct({
+  threadId: ThreadId,
+  checkMove: Schema.optionalKey(Schema.Boolean),
+});
 export type BoatReadThreadPresenceInput = typeof BoatReadThreadPresenceInput.Type;
 
 export const BoatThreadPresence = Schema.Struct({
   /** `missing` when the machine's disk never had the thread, or is from before it. */
   state: Schema.Literals(["here", "deleted", "missing"]),
+  /** Only for checkMove. A thread can exist before its continuation is dispatched. */
+  continuation: Schema.optionalKey(Schema.NullOr(MessageId)),
 });
 export type BoatThreadPresence = typeof BoatThreadPresence.Type;
