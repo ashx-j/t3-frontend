@@ -11,6 +11,7 @@ import {
   workLossText,
 } from "@t3tools/client-runtime/boat/thread-delete";
 import {
+  countsWholeFolder,
   folderHistoryText,
   hasAllWork,
   ignoredFilesText,
@@ -199,6 +200,8 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
     <h3 className="font-medium text-muted-foreground text-xs">
       {saved?.work.savedAt || saved?.previousWork ? (
         gt`Deleting this thread also deletes its saved work.`
+      ) : countsWholeFolder(shown?.source, work) ? (
+        gt`On the cloud machine`
       ) : paths !== null ||
         shown?.source === "empty" ||
         copy?.source === "empty" ||

@@ -47,7 +47,12 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { readProject } from "../state/entities";
-import { readEnvironment } from "../state/environments";
+import {
+  readEnvironment,
+  useEnvironmentConnectedWithConfig,
+  useEnvironmentLabel,
+} from "../state/environments";
+import { readInitialBranchRefs } from "../state/queries";
 import { readEnvironmentScopeDenied } from "../state/session";
 import { vcsEnvironment } from "../state/vcs";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -109,10 +114,21 @@ export function useCloudDraft(input: {
   const hasContent = usePreparingComposerImages(draftId ?? "").length > 0 || hasSavedContent;
   const starterId = cloud?.starterId;
   const setup = useCloudSetup(draftId, cloud, input.activeProviderInstanceId);
+  const sourceId = cloud?.source.environmentId ?? null;
+  const machineName = useEnvironmentLabel(sourceId) ?? m(msg("your machine"));
+  const isSourceConnected = useEnvironmentConnectedWithConfig(sourceId);
+  const awayMachine =
+    cloud?.project?.source === "files" && sourceId !== starterId && !isSourceConnected
+      ? machineName
+      : null;
   const blockReason =
     cloud && input.hasSecuredKey
       ? m(msg("A saved key in this message cannot leave your machine. Remove it first."))
-      : (setup?.reason ?? null);
+      : (setup?.reason ??
+        (awayMachine &&
+          m(
+            msg`This project’s code is only on ${{ machine: awayMachine }}. Reconnect it, then send.`,
+          )));
 
   const isRestoring = useAtomValue(isRestoringAtom(draftId));
   const lastRefusal = useAtomValue(refusalAtom(draftId));
@@ -203,6 +219,8 @@ export function useCloudDraft(input: {
   };
 
   const keepsEarlierRef = useRef(false);
+  /** Whether the draft said at the send that local work stays behind. */
+  const saidAwayRef = useRef(false);
   const packedVm = draft?.cloud?.environmentId ?? null;
   const handOver = useAtomValue(handOverAtom(packedVm), (current) =>
     current !== null && current.id === draft?.threadId ? current : null,
@@ -255,7 +273,9 @@ export function useCloudDraft(input: {
           id: "cloud-draft",
           variant: "error",
           icon: <CloudAlertIcon />,
-          title: m(msg("Cloud is not available")),
+          title: awayMachine
+            ? m(msg`${{ machine: awayMachine }} is not connected`)
+            : m(msg("Cloud is not available")),
           description: blockReason,
         };
 
@@ -277,6 +297,7 @@ export function useCloudDraft(input: {
             /** Call it while the composer still has the message. */
             prepare: () => {
               keepsEarlierRef.current = keepsEarlierHandOver(draftId, canHaveSend);
+              saidAwayRef.current = !isSourceConnected;
               const current = useComposerDraftStore.getState().getDraftSession(draftId)?.cloud;
               if (current?.environmentId === cloud.environmentId) startVm(draftId, current);
               const project = readProject(cloud.source);
@@ -305,7 +326,23 @@ export function useCloudDraft(input: {
               const title = turn.titleSeed ?? turn.message.text;
               appAtomRegistry.set(refusalAtom(draftId), null);
               update({});
-              const work = await settleLocalWork(latestCloud, latest.branch);
+              const settled = await settleLocalWork(latestCloud, latest.branch);
+              if (
+                settled === "away" &&
+                !saidAwayRef.current &&
+                localWorkChoice(latestCloud, null) !== "none"
+              ) {
+                appAtomRegistry.set(handOverOfVm, null);
+                if (!keepsEarlierRef.current) forgetHandOver(draftId);
+                return AsyncResult.fail(
+                  new Error(
+                    m(
+                      msg`${{ machine: machineName }} is no longer connected. Reconnect it to include local work, or send again to start from GitHub.`,
+                    ),
+                  ),
+                );
+              }
+              const work = settled === "away" ? null : settled;
               const project = readProject(latestCloud.source);
               const choice = localWorkChoice(latestCloud, work);
               const input = await cloudThreadSend({
@@ -313,14 +350,18 @@ export function useCloudDraft(input: {
                 draft: latest,
                 remoteName: project ? githubRemote(project.repositoryIdentity) : null,
                 localBranchExists: async (name) =>
-                  project
-                    ? readLocalBranch(appAtomRegistry, vcsEnvironment, {
-                        environmentId: latestCloud.source.environmentId,
-                        cwd: project.workspaceRoot,
-                        name,
-                      })
-                    : null,
-                work,
+                  !project
+                    ? null
+                    : settled === "away"
+                      ? (
+                          await readInitialBranchRefs(project.environmentId, project.workspaceRoot)
+                        ).some((ref) => !ref.isRemote && ref.name === name)
+                      : readLocalBranch(appAtomRegistry, vcsEnvironment, {
+                          environmentId: latestCloud.source.environmentId,
+                          cwd: project.workspaceRoot,
+                          name,
+                        }),
+                work: settled,
                 pullRequestUrl: checkoutPullRequestUrlToLink(latest),
                 commandId: CommandId.make(randomUUID()),
                 turn,
@@ -332,7 +373,7 @@ export function useCloudDraft(input: {
                 const host = readEnvironment(source);
                 const reason =
                   host?.connection.phase !== "connected"
-                    ? m(msg("Reconnect the project machine."))
+                    ? m(msg`Reconnect ${{ machine: machineName }}, then try again.`)
                     : readEnvironmentScopeDenied(source, AuthFilesystemReadScope)
                       ? m(
                           msg`This connection lacks permission to see files on ${{ machine: host.label }}.`,
@@ -351,7 +392,7 @@ export function useCloudDraft(input: {
               update({
                 filesFrom: from,
                 packs:
-                  from === null && goesAlong(work, choice)
+                  input.localWork && from === null && goesAlong(work, choice)
                     ? { work: work?.onlyCommits ? null : work, choice }
                     : null,
                 isPacking: true,

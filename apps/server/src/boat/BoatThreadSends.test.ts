@@ -663,6 +663,8 @@ it.effect(
         yield* sends.failTransfer(late());
         yield* sends.readTransfer(THREAD, { startedTryId: early.tryId });
         assert.isTrue((yield* transferProgress("waiting"))?.transfer?.started);
+        // The renewals of this time are lost with the restart.
+        yield* TestClock.adjust("80 seconds");
       }).pipe(Effect.provide(server(Effect.never, { transferVm: () => Effect.succeed(vm) })));
       yield* Effect.gen(function* () {
         const sends = yield* BoatThreadSends.BoatThreadSends;
@@ -1442,6 +1444,58 @@ it.effect("refuses a second snapshot when a moved thread's completed transfer is
   }).pipe(Effect.provide(layerServerDisk)),
 );
 
+it.effect("fails a move once nobody can reach its machine, and then takes its files again", () =>
+  Effect.gen(function* () {
+    const { server } = yield* fakeVms;
+    const vm = server(Effect.never, {
+      transferVm: () =>
+        Effect.succeed({
+          address: "https://vm.example",
+          ready: Effect.void,
+          run: (command) =>
+            Effect.succeed(
+              reply(command.includes("echo retired") ? "retired" : "limit=500\nbytesReceived=5"),
+            ),
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const sends = yield* BoatThreadSends.BoatThreadSends;
+      const { project, projectId, localWork } = fromAnotherMachine;
+      yield* sends.send({ ...move, project, projectId, localWork });
+      const { threadId } = (yield* transferProgress("receiving"))!;
+      const claim = { claim: true, source: { environmentId: source, projectId } };
+      const first = (yield* sends.readTransfer(threadId, claim))!;
+      yield* sends.readTransfer(threadId, { startedTryId: first.tryId });
+      const gone = (claimId: string | undefined) =>
+        sends.failTransfer({ threadId, claimId: claimId!, problem: "disconnected" });
+      // The machine still sends, so only that window lost it.
+      yield* gone(first.claimId);
+      yield* TestClock.adjust("80 seconds");
+      assert.isNotNull(yield* sends.readTransfer(threadId, { claimId: first.claimId! }));
+      yield* TestClock.adjust("80 seconds");
+      assert.isNull(yield* sends.readTransfer(threadId, claim));
+      yield* TestClock.adjust("20 seconds");
+      const second = (yield* sends.readTransfer(threadId, claim))!;
+      assert.equal(second.tryId, first.tryId);
+      const late = { claimId: first.claimId!, startedTryId: first.tryId };
+      assert.include(yield* sends.readTransfer(threadId, late), {
+        tryId: first.tryId,
+        isTaken: true,
+      });
+      assert.isUndefined((yield* transferProgress("receiving"))?.transfer?.started);
+      yield* gone(second.claimId);
+      const { state } = (yield* awaitSend("failed"))!;
+      assert.include(state.phase === "failed" && state.failure, {
+        transferProblem: "disconnected",
+      });
+      yield* sends.retry({ environmentId: ENVIRONMENT });
+      const again = (yield* sends.readTransfer(threadId, claim))!;
+      assert.notEqual(again.tryId, first.tryId);
+      assert.equal((yield* transferProgress("receiving"))?.transfer?.tryId, again.tryId);
+    }).pipe(Effect.provide(vm));
+  }).pipe(Effect.provide(layerServerDisk)),
+);
+
 it.effect.each([
   ["is unreachable", null],
   ["has no continuation yet", false],
@@ -1745,6 +1799,144 @@ it.effect("binds a saved local push to the original checkout on VM replacement",
       assert.deepEqual(refused?.localWork, LOCAL_WORK);
     }).pipe(Effect.provide(vm));
   }).pipe(Effect.provide(layerServerDisk)),
+);
+
+it.effect.each([false, true])(
+  "recovers from a refused clone whose project folder is gone, move=%s",
+  (moving) =>
+    Effect.gen(function* () {
+      yield* saveNotes;
+      const { server } = yield* fakeVms;
+      const { project, projectId, launch } = fromAnotherMachine;
+      const third = {
+        environmentId: EnvironmentId.make("third"),
+        projectId: ProjectId.make("copy"),
+      };
+      const head = "a".repeat(40);
+      let clones = 0;
+      let bytes = 0;
+      let hasArrived = false;
+      const vm = server(Effect.never, {
+        ready: Effect.sync(() => {
+          clones++;
+          return fallback;
+        }),
+        transferVm: ({ files }) => {
+          if (!files) clones++;
+          return Effect.succeed({
+            address: "https://vm.example",
+            ready: Effect.succeed(files ? undefined : fallback),
+            run: (command) =>
+              Effect.succeed(
+                reply(
+                  command.includes("echo retired")
+                    ? "retired"
+                    : hasArrived
+                      ? `complete\n${head}\n${head}\nnone\nbranch=main\nstart=${head}\nhead=${head}\ndone`
+                      : `limit=10240\nbytesReceived=${bytes}`,
+                ),
+              ),
+          });
+        },
+        signIn: Effect.succeed({
+          sessionId: "delivery",
+          sandboxId: "sandbox",
+          address: "https://vm.example",
+          token: Redacted.make("test"),
+          branch: null,
+          run: () => Effect.never,
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const sends = yield* BoatThreadSends.BoatThreadSends;
+        using delivered = vi
+          .spyOn(ThreadDelivery, "deliver")
+          .mockImplementation((args) => args.beforeLaunch());
+        yield* sends.send(
+          moving
+            ? {
+                ...move,
+                project,
+                projectId,
+                localWork: { transferFrom: source, includeUncommitted: false },
+              }
+            : { ...input(), launch, project, localWorkChoice: "all" },
+        );
+        const isReady = sends.changes.pipe(
+          Stream.map(({ sends }) => sends[0]),
+          Stream.filter((send) => send?.transfer?.ready === true),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        const { threadId } = (yield* transferProgress("waiting"))!;
+        const loseFolder = Effect.gen(function* () {
+          yield* isReady;
+          const ticket = yield* sends.readTransfer(threadId, {
+            claim: true,
+            source: { environmentId: source, projectId },
+            acceptsGitHubBranch: true,
+          });
+          yield* sends.failTransfer({
+            threadId,
+            claimId: ticket!.claimId!,
+            problem: "missing-checkout",
+          });
+          const { state, environmentId } = (yield* awaitSend("failed"))!;
+          assert.include(state.phase === "failed" && state.failure, {
+            reason: "project-failed",
+            githubAccess: true,
+            folderGone: true,
+          });
+          return { threadId, environmentId };
+        });
+        yield* loseFolder;
+        const onNewVm = {
+          environmentId: ENVIRONMENT,
+          newEnvironmentId: EnvironmentId.make("vm-2"),
+        };
+        yield* sends.retry(onNewVm);
+        const moved = yield* loseFolder;
+        assert.equal(moved.environmentId, onNewVm.newEnvironmentId);
+        assert.equal(clones, 2);
+        yield* sends.retry(moved);
+        assert.deepEqual(yield* loseFolder, moved);
+        if (moving) return;
+        bytes = 120;
+        yield* sends.retry(moved);
+        yield* loseFolder;
+        const fromThird = {
+          ...moved,
+          newEnvironmentId: EnvironmentId.make("vm-3"),
+          filesFrom: {
+            projectId: third.projectId,
+            project: {
+              source: "files" as const,
+              title: project.title,
+              environmentId: third.environmentId,
+            },
+          },
+        };
+        assert.equal(yield* reasonOf(sends.retry(fromThird)), "invalid-workspace");
+        bytes = 0;
+        yield* sends.retry(moved);
+        yield* loseFolder;
+        yield* sends.retry(fromThird);
+        yield* isReady;
+        const ticket = yield* sends.readTransfer(THREAD, { claim: true, source: third });
+        assert.isDefined(ticket?.claimId);
+        assert.isUndefined(ticket?.githubBranchOnly);
+        assert.isTrue(ticket?.includeUncommitted);
+        hasArrived = true;
+        yield* TestClock.adjust("1 second");
+        const sent = yield* awaitSend("sent");
+        assert.include(sent, {
+          environmentId: fromThird.newEnvironmentId,
+          projectId: third.projectId,
+          source: "files",
+        });
+        assert.lengthOf(delivered.mock.calls, 1);
+      }).pipe(Effect.provide(vm));
+    }).pipe(Effect.provide(layerServerDisk)),
 );
 
 it.effect("retries a missing project machine and returns the original draft on cancellation", () =>

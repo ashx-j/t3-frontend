@@ -31,6 +31,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -365,7 +366,7 @@ const make = Effect.gen(function* () {
   const root = path.join(stateDir, COPIES_FOLDER);
 
   // Boat has no account id in its limits response. Both keys must own the same template.
-  const ownership = Effect.gen(function* () {
+  const readOwnership = Effect.gen(function* () {
     const extra = yield* extraLabels;
     const listed = (yield* boat.listSandboxes(extra)).filter(
       ({ access, labels }) =>
@@ -384,11 +385,15 @@ const make = Effect.gen(function* () {
       owner: NodeCrypto.hash("sha256", template.id, "hex"),
       ids: new Set(listed.map(({ id }) => id)),
     };
-  }).pipe(Effect.orElseSucceed(() => null));
-  const [verified, invalidateOwnership] = yield* Effect.cachedInvalidateWithTTL(
-    ownership,
-    "1 minute",
+  });
+  const ownership = Effect.orElseSucceed(readOwnership, () => null);
+  // A template that is made after a look without one has to count at once. A failure is kept, so
+  // that a refused key or an outage does not make each probe ask Boat again.
+  const [cachedOwnership, invalidateOwnership] = yield* Effect.cachedInvalidateWithTTL(
+    readOwnership,
+    (exit) => (Exit.isSuccess(exit) && exit.value === null ? 0 : "1 minute"),
   );
+  const verified = Effect.orElseSucceed(cachedOwnership, () => null);
 
   const locks = yield* KeyedLock.make<EnvironmentId>();
   const downloads = yield* Semaphore.make(CONCURRENT_DOWNLOADS);

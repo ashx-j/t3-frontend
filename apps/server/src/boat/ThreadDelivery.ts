@@ -63,7 +63,10 @@ const refused = (message: string, canPass = false) =>
     failure: { reason: "refused", message: message.slice(0, MAX_MESSAGE_CHARS) },
     canPass,
   });
-const notOnGitHub = (branch: string) => refused(`The branch ${branch} is not on GitHub.`);
+const notOnGitHub = (branch: string) =>
+  refused(
+    `The branch ${branch} is not on GitHub. Push it from the machine that has it and try again, or choose another branch.`,
+  );
 
 /** A launch error's own message often says only that it failed. The one that says why is inside. */
 function launchErrorText(error: OrchestrationV2ThreadLaunchError): string {

@@ -90,6 +90,12 @@ function filesToDownload(work: BoatThreadWork) {
   return work.leftOut.find(({ reason }) => reason === "files");
 }
 
+/** Whether the number of files includes those that came from the user's machine. */
+export const countsWholeFolder = (
+  source: BoatThreadSource["source"] | undefined,
+  work: BoatThreadWork | null,
+) => source === "files" && work !== null && filesToDownload(work) !== undefined;
+
 export function workAfterDownload(work: BoatThreadWork): BoatThreadWork {
   return {
     ...work,

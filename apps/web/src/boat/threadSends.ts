@@ -528,6 +528,12 @@ const connectedStorageAtom = createConnectedStorageAtom({
   ),
 });
 
+/** Whether there is a template, or Boat could not say. */
+const hasTemplate = ({ template }: BoatCloudState) =>
+  template.status === "ready" ||
+  template.status === "unavailable" ||
+  (template.status === "building" && template.replacesUsable === true);
+
 const storageConnectionsAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   return [...enabledEnvironmentIds(catalog)].flatMap((id) => {
@@ -548,15 +554,20 @@ const storageConnectionsAtom = Atom.make((get) => {
             target: config.settings.boat.storageEnvironmentId ?? id,
             state,
             threads: cloud.storageThreads ?? cloud.sources ?? [],
+            hasTemplate: hasTemplate(cloud),
           },
         ]
       : [];
   });
 });
 
-export const storageOwnersAtom = Atom.make<ReadonlyMap<EnvironmentId, string>>(new Map()).pipe(
-  Atom.keepAlive,
-);
+/**
+ * The Boat account of each machine, which its template stands for. Null for a machine that could not
+ * tell. One that was not asked yet, or has no template yet, is not in it.
+ */
+export const storageOwnersAtom = Atom.make<ReadonlyMap<EnvironmentId, string | null>>(
+  new Map(),
+).pipe(Atom.keepAlive);
 export const storageFailuresAtom = Atom.make<ReadonlySet<EnvironmentId>>(
   new Set<EnvironmentId>(),
 ).pipe(Atom.keepAlive);
@@ -598,9 +609,12 @@ function startStorageSync() {
     try {
       const connected = appAtomRegistry.get(storageConnectionsAtom);
       const machines: StorageMachine[] = [];
+      const owners = new Map<EnvironmentId, string | null>();
       for (const machine of connected) {
         const reply = await storageClient.sync(machine.id, { kind: "probe" }).catch(() => null);
         if (disposed) return;
+        if (reply === null || reply.owner || machine.hasTemplate)
+          owners.set(machine.id, reply?.owner ?? null);
         if (reply?.owner)
           machines.push({
             ...machine,
@@ -608,7 +622,7 @@ function startStorageSync() {
             ...(reply.pending && { pending: reply.pending }),
           });
       }
-      appAtomRegistry.set(storageOwnersAtom, new Map(machines.map(({ id, owner }) => [id, owner])));
+      appAtomRegistry.set(storageOwnersAtom, owners);
       const failed = await syncThreadStorage(machines, storageClient);
       if (!disposed) appAtomRegistry.set(storageFailuresAtom, failed);
     } finally {

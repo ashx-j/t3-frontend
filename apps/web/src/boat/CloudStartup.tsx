@@ -26,6 +26,7 @@ import {
   WorktreeSetupCard,
 } from "../components/chat/WorktreeSetupCard";
 import { useEnvironmentLabel } from "../state/environments";
+import { environmentPresentations } from "../state/presentation";
 import { type DraftId } from "../composerDraftStore";
 import { cancelPacking } from "./handOver";
 import { moveStartupAtom, startingMoveAtom, threadMoves } from "./cloudMoveActions";
@@ -50,8 +51,10 @@ function CloudSteps({
   const project = useAtomValue(threadSends.projectAtom(vmId));
   const described =
     project && describeCloudProject({ ...project, environmentId: startup.filesFrom });
+  const phase = useAtomValue(environmentPresentations.connectionPhaseAtom(startup.filesFrom));
   const names = {
     filesFrom: useEnvironmentLabel(startup.filesFrom) ?? m(msg("your machine")),
+    isAway: phase !== "connected",
     repositoryUrl:
       startup.repositoryUrl ?? (described?.source === "github" ? described.repositoryUrl : null),
   };
@@ -142,7 +145,12 @@ export function useCloudStartup(input: {
   readonly isSending: boolean;
   readonly draftId: DraftId | null;
   readonly controls: SendControls | null;
-}): { readonly setup: WorktreeSetupSnapshot; readonly lead: SetupLead } | null {
+}): {
+  readonly setup: WorktreeSetupSnapshot;
+  readonly lead: SetupLead;
+  /** Whether the card shows that the VM connects. */
+  readonly isConnecting: boolean;
+} | null {
   const { controls, draftId, runStatus, setup, threadId, vmId } = input;
   const m = useMessages();
   const startup = useAtomValue(startupAtom(vmId));
@@ -173,6 +181,7 @@ export function useCloudStartup(input: {
   const isOver = setup !== null && setup.phase !== "running" && setup.phase !== "done";
   return {
     setup: setup ?? placeholder(threadId, startup, failure ? "failed" : "running"),
+    isConnecting: startup.steps.some(({ id, status }) => id === "connect" && status === "running"),
     lead: {
       label: m(msg("Cloud startup")),
       title: isOver ? null : (failure?.title ?? startupTitle(startup, m)),

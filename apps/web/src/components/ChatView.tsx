@@ -445,7 +445,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
-import { useIsFirstConnection, useWakeForThread } from "./machineSleep";
+import { isConnectingBanner, useIsFirstConnection, useWakeForThread } from "./machineSleep";
 import { useCanOperateThreads } from "../state/machineSleep";
 import { canSendToMachine, readCanOperateThreads } from "../state/threadPermission";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
@@ -660,9 +660,6 @@ export default function ChatView(props: ChatViewProps) {
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const cloudSend = useCloudSend(routeThreadRef);
-  // The composer keeps a second message while the VM cannot say yet what this client may do there.
-  const canOperateThread =
-    useCanOperateThreads(environmentId) || cloudSend.sendBlockReason !== null;
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
@@ -869,6 +866,9 @@ export default function ChatView(props: ChatViewProps) {
     return ids;
   })();
   const starterId = draftId ? draftThread?.cloud?.starterId : null;
+  // The composer keeps a second message while the VM cannot say yet what this client may do there.
+  const canOperateThread =
+    useCanOperateThreads(starterId ?? environmentId) || cloudSend.sendBlockReason !== null;
   const settings = useEnvironmentSettings(starterId ?? cloudSend.configEnvironmentId);
   const sourceSettings = useEnvironmentSettings(environmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
@@ -3302,7 +3302,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const cloudMoveBannerItem = useCloudMoveBanner(routeThreadRef, activeThreadShell);
-  const isFirstConnection = useIsFirstConnection(activeEnvironment);
   const composerBannerItems = (() => {
     const handoffItem = cloudMoveBannerItem ?? threadHandoffBannerItem;
     const handoffItems = handoffItem ? [handoffItem] : [];
@@ -3382,8 +3381,8 @@ export default function ChatView(props: ChatViewProps) {
       : [
           ...cloudSend.agentFilesNotice,
           // The startup card already has the first connection as a step.
-          ...(cloudStartup !== null && isFirstConnection
-            ? systemComposerBannerItems.filter(({ group }) => group !== "environment")
+          ...(cloudStartup?.isConnecting
+            ? systemComposerBannerItems.filter((item) => !isConnectingBanner(item))
             : systemComposerBannerItems),
         ];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
@@ -3805,7 +3804,9 @@ export default function ChatView(props: ChatViewProps) {
     queuedRunEdit,
     isRevertingCheckpoint,
     threadDetailLoading: threadDetailLoading || cloudBlockReason !== null,
-    activeEnvironmentUnavailable: activeEnvironmentUnavailable && !sendWakesMachine,
+    // The machine that starts the VM takes a cloud draft, and its own absence is a block reason.
+    activeEnvironmentUnavailable:
+      activeEnvironmentUnavailable && !sendWakesMachine && !cloudDraft.active,
     isSendBusy,
     sendQueuesBehindSetup,
     isDraftHeroState,
@@ -4060,6 +4061,7 @@ export default function ChatView(props: ChatViewProps) {
     workLocallyResendReady,
   ]);
 
+  const isFirstConnection = useIsFirstConnection(activeEnvironment);
   const shownThreadSyncPhase = isFirstConnection
     ? threadSyncPhase
     : activeEnvironmentUnavailable
@@ -4740,7 +4742,7 @@ export default function ChatView(props: ChatViewProps) {
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
-                                  !canOperateThread
+                                  !canOperateThread && cloudDraft.sendBlockReason === null
                                     ? gt`This connection cannot change threads.`
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`
@@ -4783,7 +4785,7 @@ export default function ChatView(props: ChatViewProps) {
                                     : undefined
                                 }
                                 environmentUnavailable={
-                                  cloudSend.isUnsent || sendWakesMachine
+                                  cloudSend.isUnsent || sendWakesMachine || cloudDraft.active
                                     ? null
                                     : activeEnvironmentUnavailableState
                                 }

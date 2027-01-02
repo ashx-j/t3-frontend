@@ -1,13 +1,31 @@
-import { type TerminalCloseInput, TerminalOpenInput } from "@t3tools/contracts/terminal";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  type TerminalAttachStreamEvent,
+  type TerminalCloseInput,
+  TerminalOpenInput,
+  TerminalSessionLookupError,
+  type TerminalSessionSnapshot,
+} from "@t3tools/contracts/terminal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, it } from "@effect/vitest";
 
+import { PrimaryConnectionTarget } from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as EnvironmentSessions from "../state/environmentSessions.ts";
+import { sendProjectFiles } from "./machineTransfer.ts";
 import {
+  runSendTerminal,
   runTransferTerminal,
   transferEnvironment,
   type MachineTransfer,
@@ -146,5 +164,141 @@ it.effect(
       yield* TestClock.adjust("5 minutes");
       expect(yield* Fiber.join(silent)).toEqual({ status: "failed" });
       expect(closed).toHaveLength(3);
+    }),
+);
+
+it.effect(
+  "runs the script again after its machine restarted, and gives up once it stays away",
+  () =>
+    Effect.gen(function* () {
+      const connected = yield* SubscriptionRef.make(true);
+      const typed = yield* Queue.unbounded<string>();
+      const session = { threadId: "cloud-transfer-thread-first", terminalId: "send" };
+      const snapshot = (history: string): TerminalSessionSnapshot => ({
+        ...session,
+        cwd: input.cwd,
+        worktreePath: null,
+        status: "running",
+        pid: 1,
+        history,
+        exitCode: null,
+        exitSignal: null,
+        label: "send",
+        updatedAt: "2026-01-01T00:00:00Z",
+      });
+      let history: string | null = null;
+      const terminal = {
+        awaitConnection: (wanted: boolean) =>
+          SubscriptionRef.changes(connected).pipe(
+            Stream.filter((current) => current === wanted),
+            Stream.runHead,
+          ),
+        isWanted: Effect.succeed(true),
+        // A server that restarted still has what the earlier terminal wrote.
+        open: () => Effect.sync(() => snapshot((history ??= "$"))),
+        write: ({ data }: { readonly data: string }) =>
+          Effect.suspend(() => {
+            history = "git version 2.45.0 T3B:started!";
+            return Queue.offer(typed, data);
+          }),
+        attach: () =>
+          Stream.suspend(() =>
+            history === null
+              ? Stream.fail(new TerminalSessionLookupError(session))
+              : Stream.make({ type: "snapshot", snapshot: snapshot(history) } as const).pipe(
+                  Stream.concat(Stream.never),
+                ),
+          ),
+        close: () => Effect.sync(() => void (history = null)),
+      };
+      const running = yield* runSendTerminal(terminal, input, false).pipe(Effect.forkChild);
+      yield* Queue.take(typed);
+
+      yield* SubscriptionRef.set(connected, false);
+      yield* TestClock.adjust("2 minutes");
+      history = null;
+      yield* SubscriptionRef.set(connected, true);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(typed)).toContain("git t3b");
+
+      yield* SubscriptionRef.set(connected, false);
+      yield* TestClock.adjust("4 minutes");
+      expect(yield* Fiber.join(running)).toEqual({ status: "disconnected" });
+    }),
+);
+
+it.effect.each(["keeps its claim", "sees the script end", "only renews its claim"] as const)(
+  "leaves the terminal to the window that took over, when the earlier one %s",
+  (wakes) =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const typed = yield* Deferred.make<void>();
+      const events = yield* Queue.unbounded<TerminalAttachStreamEvent>();
+      const ticket = { ...remote, tryId: "first", claimId: "a", ready: true, maxBytes: 500 };
+      let isTaken = false;
+      const starter = {
+        [BOAT_WS_METHODS.readTransfer]: () =>
+          Effect.sync(() => (isTaken ? { ...ticket, url: "", token: "", isTaken } : ticket)),
+        [BOAT_WS_METHODS.failTransfer]: () => Effect.sync(() => void calls.push("fail")),
+      };
+      const session = { threadId: "cloud-transfer-thread-first", terminalId: "send" };
+      const laptop = {
+        [WS_METHODS.terminalOpen]: () => Effect.succeed({ history: "$" }),
+        [WS_METHODS.terminalWrite]: () => Deferred.succeed(typed, undefined),
+        [WS_METHODS.terminalAttach]: () => Stream.fromQueue(events),
+        [WS_METHODS.terminalClose]: () => Effect.sync(() => void calls.push("close")),
+      };
+      const supervise = Effect.fnUntraced(function* (name: string, client: object) {
+        return {
+          target: new PrimaryConnectionTarget({
+            environmentId: EnvironmentId.make(name),
+            label: name,
+            httpBaseUrl: "https://machine.test",
+            wsBaseUrl: "wss://machine.test",
+          }),
+          session: yield* SubscriptionRef.make(Option.some({ client })),
+          state: yield* SubscriptionRef.make({ phase: "connected" }),
+        } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+      });
+      const machines = new Map([
+        ["starter", yield* supervise("starter", starter)],
+        ["laptop", yield* supervise("laptop", laptop)],
+      ]);
+      const registry = {
+        run: (id, effect) =>
+          Effect.provideService(
+            effect,
+            EnvironmentSupervisor.EnvironmentSupervisor,
+            machines.get(id)!,
+          ),
+      } as Partial<EnvironmentRegistry.EnvironmentRegistry["Service"]>;
+      const running = yield* sendProjectFiles({
+        starter: EnvironmentId.make("starter"),
+        source: EnvironmentId.make("laptop"),
+        projectId: ProjectId.make("project"),
+        threadId: ThreadId.make("thread"),
+        readMachine: () => ({
+          cwd: "/work",
+          os: "linux",
+          serverVersion: "0.1.11",
+          remoteName: "origin",
+        }),
+      }).pipe(
+        Effect.provideService(
+          EnvironmentRegistry.EnvironmentRegistry,
+          registry as EnvironmentRegistry.EnvironmentRegistry["Service"],
+        ),
+        Effect.provideService(EnvironmentSessions.EnvironmentSessions, {
+          authorize: () => Effect.void,
+        } as unknown as EnvironmentSessions.EnvironmentSessions["Service"]),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(typed);
+      isTaken = wakes !== "keeps its claim";
+      if (wakes === "only renews its claim") yield* TestClock.adjust("20 seconds");
+      else
+        yield* Queue.offer(events, { type: "exited", ...session, exitCode: 1, exitSignal: null });
+      yield* Fiber.join(running);
+      expect(calls).toEqual(isTaken ? [] : ["close", "fail"]);
     }),
 );

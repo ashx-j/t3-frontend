@@ -163,6 +163,7 @@ const makeWorld = Effect.gen(function* () {
     answer: (bytes: Uint8Array, _name: string): Stream.Stream<Uint8Array, BoatApi.BoatApiError> =>
       Stream.make(bytes),
     isRefused: false,
+    hasTemplate: true,
     unavailable: null as string | null,
     owner: "owner",
     hidesStops: false,
@@ -260,6 +261,13 @@ const makeWorld = Effect.gen(function* () {
       [...known!.sandboxes.values()].find(({ id }) => id === sandboxId)!,
     );
 
+  const refused = Effect.fail(
+    new BoatApi.BoatKeyNotAllowedError({
+      operation: "latestSnapshot",
+      code: "api_key_action_forbidden",
+      actions: ["snapshot.read"],
+    }),
+  );
   const boat = BoatApi.BoatApi.of({
     limits: () => wakesOrChanges,
     createSandbox: () => wakesOrChanges,
@@ -299,19 +307,11 @@ const makeWorld = Effect.gen(function* () {
     latestSnapshot: (sandboxId) =>
       Effect.suspend(() => {
         if (sandboxId === world.owner)
-          return Effect.succeed(
-            world.isRefused ? null : { id: "template", createdAt: SNAPSHOT_AT },
-          );
+          return world.isRefused
+            ? refused
+            : Effect.succeed(world.hasTemplate ? { id: "template", createdAt: SNAPSHOT_AT } : null);
         world.reads.push(`latest ${sandboxId}`);
-        if (world.isRefused) {
-          return Effect.fail(
-            new BoatApi.BoatKeyNotAllowedError({
-              operation: "latestSnapshot",
-              code: "api_key_action_forbidden",
-              actions: ["snapshot.read"],
-            }),
-          );
-        }
+        if (world.isRefused) return refused;
         return Effect.map(find(sandboxId), ({ stoppedAt }) => ({
           id: `snapshot-of-${sandboxId}-${stoppedAt}`,
           createdAt: times.get(stoppedAt!)!.snapshotAt,
@@ -1651,8 +1651,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("BoatThreadCopi
         const refused = yield* copies.follow(INPUT).pipe(Stream.runHead, Effect.flip);
         assert.strictEqual(refused.reason, "key-not-allowed");
         assert.strictEqual(world.reads.length, 1);
+        const readOwner = Effect.map(copies.syncStorage({ kind: "probe" }), ({ owner }) => owner);
+        assert.isNull(yield* readOwner);
 
         world.isRefused = false;
+        assert.isNull(yield* readOwner);
+        yield* TestClock.adjust("1 minute");
+        world.hasTemplate = false;
+        assert.isNull(yield* readOwner);
+        world.hasTemplate = true;
+        assert.isNotNull(yield* readOwner);
         yield* settings.updateSettings({ boat: { apiKey: "another-key" } });
         yield* copies.follow(INPUT).pipe(Stream.runHead);
         assert.isNull((yield* copies.read).problem);

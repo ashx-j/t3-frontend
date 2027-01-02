@@ -7,7 +7,7 @@ import type {
   BoatAgentFileLeft,
   BoatAgentFiles,
 } from "@t3tools/contracts/boat/agentFiles";
-import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import type {
   ProjectSettingsOverrides,
   ServerSettings,
@@ -35,6 +35,23 @@ const PLAIN_SETTINGS = [
 
 /** The agents that a thread VM signs in to. */
 const DRIVERS = ["claudeAgent", "codex"] as const;
+
+/**
+ * The provider instances that a cloud thread can name, if `instanceId` is none that anybody knows.
+ * The VM has its own agents, so this machine may lack them.
+ */
+export function validInstancesInstead(
+  instanceId: string,
+  providers: ReadonlyArray<Pick<ServerProvider, "driver" | "instanceId">>,
+): ReadonlyArray<string> | null {
+  const isForVm = (id: string) => DRIVERS.some((driver) => driver === id);
+  if (isForVm(instanceId) || providers.some((provider) => provider.instanceId === instanceId))
+    return null;
+  const own = providers
+    .filter(({ driver }) => isForVm(driver))
+    .map((provider) => provider.instanceId);
+  return [...new Set<string>([...DRIVERS, ...own])];
+}
 
 const isPrivateIpv4 = (host: string) =>
   /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(

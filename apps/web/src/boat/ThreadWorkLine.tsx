@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/boat/thread-result";
 import {
   canFetchWork,
+  countsWholeFolder,
   createShownWorkAtom,
   folderHistoryText,
   hasAllWork,
@@ -185,6 +186,7 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
   const skipped = skippedFiles(branch, shown);
   const amount = skipped ? leftOutText(skipped, m) : work && threadWorkAmount(work, m);
   const noProject = shown.source === "empty" || shown.source === "files";
+  const isWholeFolder = countsWholeFolder(shown.source, work);
   const saved = "copyId" in shown && shown.work.savedAt ? shown : null;
   const origin = useWorkSource(shown);
   const retention = !saved && retentionText(origin, m);
@@ -215,15 +217,19 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
     label =
       amount === null
         ? gt`The cloud machine may have had work that is not on GitHub`
-        : gt`Was only on the cloud machine: ${{ amount }}`;
+        : isWholeFolder
+          ? gt`Was on the cloud machine: ${{ amount }}`
+          : gt`Was only on the cloud machine: ${{ amount }}`;
   } else if (action === "branch" && branch !== null && "branch" in branch && isComplete) {
     label = gt`In your branch ${{ branch: branch.branch }}`;
   } else if (amount === null) {
     label = gt`The cloud machine may have work that is not on GitHub`;
   } else {
-    label = noProject
-      ? gt`Only on the cloud machine: ${{ amount }}`
-      : gt`Not on GitHub: ${{ amount }}`;
+    label = isWholeFolder
+      ? gt`On the cloud machine: ${{ amount }}`
+      : noProject
+        ? gt`Only on the cloud machine: ${{ amount }}`
+        : gt`Not on GitHub: ${{ amount }}`;
   }
   return (
     <ThreadStatusLine
@@ -244,7 +250,13 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
                 align="end"
                 side="top"
                 width="md"
-                aria-label={noProject ? gt`Only on the cloud machine` : gt`Work not on GitHub`}
+                aria-label={
+                  isWholeFolder
+                    ? gt`On the cloud machine`
+                    : noProject
+                      ? gt`Only on the cloud machine`
+                      : gt`Work not on GitHub`
+                }
               >
                 <div className="flex flex-col gap-3">
                   <LeftOut work={work} disk={shown.disk} />

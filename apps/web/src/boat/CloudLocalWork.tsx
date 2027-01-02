@@ -450,9 +450,11 @@ function LocalWorkControl({
     );
   }, [cwd, hostId, baseRef, remoteName, headSha, cloud.project?.source]);
 
+  const isFiles = cloud.project?.source === "files";
+  const awayMachine = remote && !isConnected && !isFiles ? machine : null;
   const failure = !isConnected
     ? remote
-      ? m(msg("Reconnect the project machine."))
+      ? m(msg`${{ machine }} is not connected`)
       : null
     : isDenied
       ? m(msg`This connection lacks permission to see files on ${{ machine }}.`)
@@ -460,14 +462,13 @@ function LocalWorkControl({
   const found = failure === null && isConnected ? work : null;
   const elsewhere = useChangesElsewhere(cloud.source, found);
   const choice = localWorkChoice(cloud, found);
-  const isFiles = cloud.project?.source === "files";
   const isFolder =
     isFiles && (remote ? status.data?.isRepo === false : found?.folder !== undefined);
   const isReading =
     failure === null &&
     (remote ? isListing || (status.isPending && !status.isSuccess) : local.data === null);
   const notice = localWorkNotice(
-    { work: found, isReading, choice, elsewhere, isFolder, isFiles, isRemote: remote },
+    { work: found, isReading, choice, elsewhere, isFolder, isFiles, isRemote: remote, awayMachine },
     m,
   );
   const isRead = notice !== null && notice.tone !== "reading";
@@ -515,7 +516,9 @@ function LocalWorkControl({
             {notice.count}
           </span>
         )}
-        <ComposerContextLabel>{notice.label}</ComposerContextLabel>
+        <ComposerContextLabel staysVisible={awayMachine !== null}>
+          {notice.label}
+        </ComposerContextLabel>
       </PopoverTrigger>
       <PopoverPopup
         align="end"
@@ -531,6 +534,12 @@ function LocalWorkControl({
             </Section>
             {stays}
           </div>
+        ) : awayMachine !== null ? (
+          <p className="text-sm">
+            {m(
+              msg`${{ machine }} is not connected, so the thread starts from what GitHub has of this branch. Reconnect it to include local work.`,
+            )}
+          </p>
         ) : found === null ? (
           <div className="flex flex-col items-start gap-4 text-sm">
             <UnreadLocalWork choice={choice} />

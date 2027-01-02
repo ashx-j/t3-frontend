@@ -3,10 +3,13 @@ import {
   THREAD_VM_REQUEST_FILE,
   THREAD_VM_REQUEST_VARIABLE,
 } from "../../apps/server/src/boat/ThreadVmRequest.ts";
+import { DEFAULT_PORT } from "../../apps/server/src/config.ts";
+import { rawAsset } from "../../apps/server/src/rawAsset.ts";
 import { CLI_RELEASE_REPOSITORY } from "../../packages/shared/src/cliRelease.ts";
 
 const RELEASE_FILES = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download/*`;
 const TAG_FILES = `https://raw.githubusercontent.com/${CLI_RELEASE_REPOSITORY}/*`;
+const VM_ADDRESS = `http://127.0.0.1:${DEFAULT_PORT}`;
 
 /**
  * Stands in for the T3 service. Like the real one, it starts T3 only on a VM with a thread. A dev
@@ -34,6 +37,11 @@ export const FAKE_VM_SERVICE_ENV = `T3CODE_ENVIRONMENT_MACHINE_KIND=cloud
 T3CODE_ENVIRONMENT_LABEL=Cloud
 ${THREAD_VM_MARKER_VARIABLE}=1
 `;
+
+/** What the setup script writes to `.t3/boat/start`. Only through it does a spare learn its thread. */
+export const FAKE_VM_START = /<<'START'\n([^]*?\n)START\n/.exec(
+  rawAsset("boat/setUpTemplate.raw.sh"),
+)![1]!;
 
 /** Boat's `host`, which needs a variable that a VM only has in a login shell. */
 export const FAKE_VM_HOST = `#!/bin/sh
@@ -63,16 +71,20 @@ case "$*" in
   *Result*) echo exec-condition ;;
 esac
 `,
+  // On this machine the port of a VM's T3 Code can be the one of the user's own.
   curl: `#!/bin/bash
+arguments=()
 for argument; do
   case "$argument" in
     ${RELEASE_FILES}) printf 200; exit ;;
     ${TAG_FILES}) installer=1 ;;
+    ${VM_ADDRESS}/*) argument="http://127.0.0.1:$PORT\${argument#${VM_ADDRESS}}" ;;
   esac
+  arguments+=("$argument")
 done
 if [ -z "$installer" ]; then
   PATH="\${PATH#*:}"
-  exec curl "$@"
+  exec curl "\${arguments[@]}"
 fi
 while [ "$1" != -o ]; do shift; done
 echo 'mkdir -p "$HOME/.local/bin" && cp "$(command -v fake-t3)" "$HOME/.local/bin/t3"' >"$2"

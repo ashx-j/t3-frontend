@@ -552,7 +552,8 @@ it("keeps a recording another tab's saved draft names", async () => {
     type: "audio/wav",
   });
   const saved = { name: recording.name, sizeBytes: recording.size };
-  const savedAt = Date.parse("2026-12-19T00:00:00.000Z");
+  // In the future, or cleanup that an earlier test started at the real time removes these as stale.
+  const savedAt = Date.parse("2100-01-01T00:00:00.000Z");
   using clock = vi.spyOn(Date, "now").mockReturnValue(savedAt);
   const stale = new File([new Uint8Array([9])], "recording-62085.wav", { type: "audio/wav" });
   saveVoiceRecording(recording);

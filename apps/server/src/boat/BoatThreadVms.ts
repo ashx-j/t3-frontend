@@ -408,6 +408,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const subdirectoryOf = yield* makeSubdirectoryOf;
+  const fs = yield* FileSystem.FileSystem;
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const sourceVariable = (project: BoatThreadProject) =>
@@ -632,6 +633,7 @@ const make = Effect.gen(function* () {
     projectId,
     project: description,
     files,
+    expectedCheckout,
   }: VmRequest) {
     const found = yield* projects.getById(projectId).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the project", { cause })),
@@ -661,6 +663,18 @@ const make = Effect.gen(function* () {
     }
     if (Option.isNone(found)) return yield* failed("project-not-found");
     const project = found.value;
+    // A retry can still clone the project once its folder is gone.
+    if (
+      expectedCheckout &&
+      !files &&
+      !(yield* fs.exists(project.workspaceRoot).pipe(Effect.orElseSucceed(() => true)))
+    ) {
+      return {
+        project,
+        repository: repositoryName(expectedCheckout.repositoryUrl),
+        subdirectory: expectedCheckout.subdirectory,
+      };
+    }
     const identity = yield* enrichment.readRepositoryIdentity(project.workspaceRoot);
     const repository = gitHubRepository(identity);
     if ((files || repository === null) && !(yield* folders.isScratchProject(projectId))) {

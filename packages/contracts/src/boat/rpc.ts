@@ -171,6 +171,8 @@ const BoatReadTransferRpc = Rpc.make(BOAT_WS_METHODS.readTransfer, {
   payload: Schema.Struct({
     threadId: ThreadId,
     claim: Schema.optionalKey(Schema.Boolean),
+    /** Keeps this claim while its window still works on the transfer. Null once the transfer is over. */
+    claimId: Schema.optionalKey(Schema.String),
     source: Schema.optionalKey(ScopedProjectRef),
     acceptsFolder: Schema.optionalKey(Schema.Boolean),
     acceptsGitHubBranch: Schema.optionalKey(Schema.Boolean),

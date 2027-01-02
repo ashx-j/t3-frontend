@@ -41,18 +41,23 @@ export function CloudStorageSettings({
   const [failed, setFailed] = useState(false);
   if (!serverConfig?.environment.capabilities.boatThreadStorage) return null;
   const selected = serverConfig.settings.boat.storageEnvironmentId ?? environmentId;
-  const items = environments.flatMap(
-    ({ environmentId: value, label, connection, serverConfig: config }) =>
+  const online = environments.filter(
+    ({ connection, serverConfig: config }) =>
       connection.phase === "connected" &&
       config?.environment.capabilities.boatThreadStorage &&
-      config.settings.boat.apiKey &&
-      owner &&
-      owners.get(value) === owner
-        ? [{ value, label }]
-        : [],
+      config.settings.boat.apiKey,
   );
-  const offline = !items.some(({ value }) => value === selected);
-  if (offline)
+  const items = online.flatMap(({ environmentId: value, label }) =>
+    owner && owners.get(value) === owner ? [{ value, label }] : [],
+  );
+  const isListed = items.some(({ value }) => value === selected);
+  // Until the account is known, a connected machine counts as available, unless its own check failed.
+  const offline =
+    !isListed &&
+    (owner !== undefined ||
+      owners.get(selected) === null ||
+      !online.some(({ environmentId: id }) => id === selected));
+  if (!isListed)
     items.push({
       value: selected,
       label: environments.find(({ environmentId: id }) => id === selected)?.label ?? selected,

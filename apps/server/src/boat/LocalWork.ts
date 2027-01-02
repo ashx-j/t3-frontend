@@ -786,6 +786,8 @@ const make = Effect.gen(function* () {
     "BoatLocalWork.completeSnapshot",
   )(function* ({ projectId, repositoryUrl, subdirectory, baseRef, start, branch, bundlePath }) {
     const { cwd, remotes, checkout } = yield* readProject(projectId, true);
+    if (!(yield* fs.exists(cwd).pipe(Effect.orElseSucceed(() => true))))
+      return yield* failed({ reason: "project-not-found" });
     if (
       !checkout ||
       checkout.subdirectory !== subdirectory ||

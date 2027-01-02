@@ -334,7 +334,12 @@ export function cloudStartup(input: {
 export function cloudStepText(
   startup: CloudStartup,
   step: CloudStep,
-  names: { readonly filesFrom: string; readonly repositoryUrl: string | null },
+  names: {
+    readonly filesFrom: string;
+    /** Whether this client has no connection to that machine. */
+    readonly isAway: boolean;
+    readonly repositoryUrl: string | null;
+  },
   resolve: M = mSource,
 ): { readonly label: string; readonly detail: string | null } {
   const { isMove, packs, transfer } = startup;
@@ -358,17 +363,20 @@ export function cloudStepText(
         detail: step.status === "skipped" ? resolve(msg("No GitHub access")) : null,
       };
     case "files": {
-      const waits = transfer?.from !== undefined && !transfer.started && transfer.bytes === 0;
+      const size = transfer && transfer.bytes > 0 ? formatBytes(transfer.bytes) : null;
+      const waits =
+        transfer?.from !== undefined && (names.isAway || (!transfer.started && size === null));
+      const progress =
+        step.status !== "running"
+          ? null
+          : waits
+            ? resolve(msg`Waiting for ${{ machine: names.filesFrom }}`)
+            : size === null
+              ? resolve(msg("Preparing"))
+              : null;
       return {
         label: resolve(msg`Send files from ${{ machine: names.filesFrom }}`),
-        detail:
-          transfer && transfer.bytes > 0
-            ? formatBytes(transfer.bytes)
-            : step.status === "running"
-              ? waits
-                ? resolve(msg("Waiting for the machine"))
-                : resolve(msg("Preparing"))
-              : null,
+        detail: [size, progress].filter(Boolean).join(" · ") || null,
       };
     }
     case "send":

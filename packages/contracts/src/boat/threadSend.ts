@@ -68,6 +68,8 @@ export const BoatReadTransferResult = Schema.NullOr(
     canUseGitHub: Schema.optionalKey(Schema.Boolean),
     /** Only for the window that claimed the try. Its failure report needs it. */
     claimId: Schema.optionalKey(Schema.String),
+    /** Another window has the claim on `tryId` now. The other fields are empty. */
+    isTaken: Schema.optionalKey(Schema.Literal(true)),
     ready: Schema.Boolean,
     maxBytes: Schema.NullOr(NonNegativeInt),
   }),

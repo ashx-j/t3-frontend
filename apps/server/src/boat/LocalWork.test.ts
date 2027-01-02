@@ -794,6 +794,8 @@ it.effect("completes the saved bundle or just the fetched branch after a GitHub 
     assert.include(missing.failure, { transferProblem: "github-base" });
     yield* git(mine, "remote", "set-url", "origin", "git@github.com:other/app.git");
     assert.equal((yield* Effect.flip(completeSnapshot(clean))).failure.reason, "invalid-workspace");
+    yield* (yield* FileSystem.FileSystem).remove(mine, { recursive: true });
+    assert.equal((yield* Effect.flip(completeSnapshot(clean))).failure.reason, "project-not-found");
   }).pipe(Effect.provide(layerTest)),
 );
 

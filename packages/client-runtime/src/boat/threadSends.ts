@@ -760,9 +760,19 @@ export function createSentThreadAtoms<E>(input: {
   };
 }
 
-/** Whether another try needs a new VM, because this one is broken or can keep an old sign-in. */
-export const needsNewVm = ({ reason }: BoatThreadSendFailure) =>
-  reason === "vm-failed" || reason === "project-failed" || needsAgentSignIn({ reason });
+/** Whether no window could send the code after GitHub had refused it. */
+export const isUnclaimed = (failure: BoatThreadSendFailure) =>
+  failure.reason === "refused" && failure.transferProblem === "unclaimed";
+
+/**
+ * Whether another try needs a new VM, because this one is broken, can keep an old sign-in or no
+ * longer tries GitHub.
+ */
+export const needsNewVm = (failure: BoatThreadSendFailure) =>
+  failure.reason === "vm-failed" ||
+  failure.reason === "project-failed" ||
+  isUnclaimed(failure) ||
+  needsAgentSignIn(failure);
 
 // A file checkout belongs to the discarded thread id. Other VMs can still have a usable agent.
 export const canReuseVmAfterEdit = ({ source, state, repositoryUrl, transfer }: BoatThreadSend) =>
@@ -846,17 +856,21 @@ export function fileSources(
   canUseTerminal: (id: EnvironmentId) => boolean,
 ) {
   const home = send.projectEnvironmentId ?? hostId;
+  const failure = send.state.phase === "failed" ? send.state.failure : null;
+  const isGone = failure?.reason === "project-failed" && failure.folderGone === true;
   let needsPermission = false;
   const sources = projects.filter((project) => {
     const { environmentId, id } = project;
+    const isOwn = environmentId === home && id === send.projectId;
     if (
+      (isGone && isOwn) ||
       project.threadMachine ||
       project.isScratch ||
       project.archivedAt ||
       !connected.has(environmentId) ||
       !send.repositoryUrl ||
       !matchesSendRepository(project, send.repositoryUrl) ||
-      (send.original && (environmentId !== home || id !== send.projectId))
+      (send.original && !isOwn)
     )
       return false;
     if (environmentId === hostId || canUseTerminal(environmentId)) return true;
@@ -959,10 +973,35 @@ export function threadSendFailureText(
         ? githubAccessText(names.repositoryUrl ?? failure.repositoryUrl, names.sources, resolve)
         : failure.message;
     case "refused":
+      if (isUnclaimed(failure)) return unclaimedText(names, machine, resolve);
       return failure.transferProblem === undefined
         ? failure.message
         : transferProblemText(failure, failure.transferProblem, machine, resolve);
   }
+}
+
+const grantAccessText = (repository: string, resolve: M) =>
+  resolve(
+    msg`To clone it, open Environment in Boat, enable GitHub repositories, choose Connect GitHub and grant access to ${{ repository }}.`,
+  );
+
+function unclaimedText({ repositoryUrl, sources }: SendNames, machine: string, resolve: M) {
+  const repository = repositoryUrl
+    ? repositoryName(repositoryUrl)
+    : resolve(msg("this repository"));
+  const problem =
+    sources === "no-permission"
+      ? [
+          resolve(msg`Boat has no access to ${{ repository }}.`),
+          transferProblemText({}, "permission", machine, resolve),
+        ]
+      : [
+          resolve(
+            msg`Boat has no access to ${{ repository }}, and ${{ machine }}, which has the project, was not connected.`,
+          ),
+          transferProblemText({}, "disconnected", machine, resolve),
+        ];
+  return [...problem, grantAccessText(repository, resolve)].join(" ");
 }
 
 function githubAccessText(
@@ -984,10 +1023,7 @@ function githubAccessText(
       : resolve(
           msg`Boat has no access to ${{ repository }}, and no connected machine has the project.`,
         );
-  const access = resolve(
-    msg`To clone it, open Environment in Boat, enable GitHub repositories, choose Connect GitHub and grant access to ${{ repository }}.`,
-  );
-  return `${reason} ${access}`;
+  return `${reason} ${grantAccessText(repository, resolve)}`;
 }
 
 export function transferProblemText(
@@ -1105,6 +1141,7 @@ export function sendActions(
   const again = startsOver ? "move-again" : "retry";
   const fix = failureFix(failure);
   const actions: Array<SendActionKind> = fix ? [fix, again] : [again];
+  if (isUnclaimed(failure)) actions.push("connect-github");
   if (!startsOver && canRetryFromGitHub(send)) actions.push("use-github");
   if (fix !== "take-back") actions.push("take-back");
   return actions;

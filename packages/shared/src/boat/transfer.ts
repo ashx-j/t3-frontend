@@ -159,11 +159,14 @@ const REASONS: Readonly<
   "git-missing": "git-outdated",
   "git-too-old": "git-outdated",
   unavailable: "terminal-unavailable",
+  "missing-checkout": "terminal-unavailable",
   "path-too-long": "path-too-long",
 };
 
 export function transferResult(
-  answer: ReturnType<typeof terminalResult> | { readonly status: "path-too-long" },
+  answer:
+    | ReturnType<typeof terminalResult>
+    | { readonly status: "path-too-long" | "missing-checkout" },
 ): BoatTakeThreadWorkResult | BoatThreadBranchError {
   if (answer.status === "folder")
     return {

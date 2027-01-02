@@ -35,7 +35,16 @@ const recovery = new Map([
 
 export const failure = (transferProblem: string, bytes?: number, maxBytes?: number) => {
   const message = recovery.get(transferProblem);
-  if (message) return new ThreadDeliveryError({ failure: { reason: "refused", message } });
+  if (message) {
+    return new ThreadDeliveryError({
+      failure: {
+        reason: "refused",
+        message,
+        // The client can name the machine and the repository.
+        ...(transferProblem === "unclaimed" && { transferProblem }),
+      },
+    });
+  }
   return new ThreadDeliveryError({
     failure: {
       reason: "refused",
@@ -305,7 +314,6 @@ export const receive = Effect.fn("ThreadTransfer.receive")(function* (input: {
     }
     if (input.claimed && openedAt !== undefined && status.bytes === 0 && now - openedAt >= 15_000) {
       if (!(yield* input.claimed)) return yield* failure("unclaimed");
-      openedAt = undefined;
     }
     if (!open) {
       openedAt = now;

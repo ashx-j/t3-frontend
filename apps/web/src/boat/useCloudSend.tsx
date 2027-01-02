@@ -4,6 +4,7 @@ import { startupTitle } from "@t3tools/client-runtime/boat/startup";
 import {
   type CloudThreadSend,
   fileSources,
+  isUnclaimed,
   needsGitHubAccess,
   lostSnapshot,
   needsNewVm,
@@ -125,7 +126,10 @@ function SendFailure({
   const { original, transfer, repositoryUrl } = send;
   const isMove = original !== undefined;
   const denied = needsGitHubAccess(failure) && !startsOver;
-  const { sources, needsPermission } = useFileSources(entry, denied);
+  const noneCouldSend = isUnclaimed(failure);
+  const { needsPermission, ...files } = useFileSources(entry, denied || noneCouldSend);
+  // The starter takes another machine only for a send that waits for no files.
+  const sources = denied ? files.sources : [];
   const starter = useEnvironmentLabel(hostId) ?? m(msg("your machine"));
   const machine =
     useEnvironmentLabel(transfer?.from ?? send.projectEnvironmentId ?? hostId) ?? starter;
@@ -136,7 +140,7 @@ function SendFailure({
     repositoryUrl,
     sources: sources.length > 0 ? "some" : needsPermission ? "no-permission" : "none",
   });
-  const sendsAgain = transfer?.from !== undefined && transfer.phase !== "arrived" && !isMove;
+  const sendsAgain = transfer?.from !== undefined && transfer.phase !== "arrived" && !noneCouldSend;
   const onClick: Partial<Record<SendActionKind, () => void>> = {
     retry: () => retry(),
     "move-again": () => void moveAgain(entry),

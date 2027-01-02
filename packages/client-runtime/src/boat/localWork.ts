@@ -237,10 +237,19 @@ export function localWorkNotice(
     readonly isFiles: boolean;
     /** Another machine starts the VM, and what this one says of its branches is all there is. */
     readonly isRemote: boolean;
+    /** The name of the project's machine while it is not connected and the thread starts from GitHub. */
+    readonly awayMachine: string | null;
   },
   resolve: M = mSource,
 ): WorkNotice | null {
-  const { work, choice, elsewhere, isFiles, isFolder, isReading } = input;
+  const { work, choice, elsewhere, isFiles, isFolder, isReading, awayMachine } = input;
+  if (awayMachine !== null) {
+    return {
+      tone: "stays",
+      label: resolve(msg`Local work stays on ${{ machine: awayMachine }}`),
+      count: null,
+    };
+  }
   const reading = {
     tone: "reading",
     label: resolve(msg("Reading local work")),

@@ -458,7 +458,7 @@ export function soleSettlementKeeper(
   current: BoatThreadCopy,
   keepers: ReadonlyArray<CloudThreadCopy>,
   writable: ReadonlyArray<EnvironmentId>,
-  owners: ReadonlyMap<EnvironmentId, string>,
+  owners: ReadonlyMap<EnvironmentId, string | null>,
 ) {
   const matches = keepers.filter(
     ({ hostId, copy }) =>

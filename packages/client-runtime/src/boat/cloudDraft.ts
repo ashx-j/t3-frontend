@@ -333,12 +333,18 @@ export function selectCloudHost<Host extends CloudHost>(
 async function cloudDraftBase(
   cloud: CloudDraft,
   draft: DraftWorkspace,
-  work: ProjectWork | null,
+  work: ProjectWork | null | "away",
   remote: string | null,
   localBranchExists: (name: string) => Promise<boolean | null>,
 ) {
   const files = cloud.project?.source === "files";
   if (cloud.project?.source === "empty") return null;
+  if (work === "away") {
+    const branch = projectRefQuery(draft.branch, remote ?? "origin");
+    const isLocal =
+      draft.branch !== null && branch !== draft.branch && (await localBranchExists(draft.branch));
+    return isLocal ? draft.branch : branch;
+  }
   if (cloud.starterId === cloud.source.environmentId && !files) {
     if (localWorkChoice(cloud, work) !== "none") return draft.branch;
     const isOnGitHub = work !== null && work.githubBranch !== null;
@@ -366,23 +372,27 @@ export async function cloudThreadSend(input: {
   readonly draft: DraftWorkspace;
   readonly remoteName: string | null;
   readonly localBranchExists: (name: string) => Promise<boolean | null>;
-  /** What the last read found. Null if there was none. */
-  readonly work: ProjectWork | null;
+  /**
+   * What the last read found. Null if there was none, and `away` if the thread starts from GitHub
+   * because the project's machine is not connected.
+   */
+  readonly work: ProjectWork | null | "away";
   /** The pull request that the draft was made for. */
   readonly pullRequestUrl: string | null;
   readonly commandId: CommandId;
   readonly turn: CloudTurn;
 }): Promise<BoatSendMessageInput | null> {
-  const { cloud, draft, turn, work } = input;
+  const { cloud, draft, turn } = input;
+  const work = input.work === "away" ? null : input.work;
   const baseRef = await cloudDraftBase(
     cloud,
     draft,
-    work,
+    input.work,
     input.remoteName,
     input.localBranchExists,
   );
   if (baseRef === undefined) return null;
-  const choice = localWorkChoice(cloud, work);
+  const choice = input.work === "away" ? "none" : localWorkChoice(cloud, work);
   const remote = cloud.starterId !== cloud.source.environmentId;
   const files = cloud.project?.source === "files";
   const needsSnapshot = files || !remote || !work?.githubBranch || goesAlong(work, choice);

@@ -38,6 +38,7 @@ import { findFirstAvailableOffset } from "./dev-runner.ts";
 import {
   FAKE_VM_HOST,
   FAKE_VM_SERVICE_ENV,
+  FAKE_VM_START,
   fakeVmBoot,
   fakeVmCommands,
 } from "./lib/fake-boat-vm.ts";
@@ -145,6 +146,7 @@ const prepareTemplate = Effect.fn("devBoat.prepareTemplate")(function* (input: {
   yield* write(".boat-fake/boot", fakeVmBoot(input.webUrl), 0o755);
   yield* write(".local/bin/t3", fakeVmCommands(node, entry)["fake-t3"], 0o755);
   yield* write(".ascii/host", FAKE_VM_HOST, 0o755);
+  yield* write(".t3/boat/start", FAKE_VM_START, 0o700);
   yield* write(".t3/service.env", `${FAKE_VM_SERVICE_ENV}${input.serviceEnv}`, 0o600);
   yield* write(".t3/userdata/settings.json", yield* encodeJson(REPLAY_ONLY_SETTINGS), 0o600);
   yield* call("PATCH", `/sandboxes/${template.id}`, {

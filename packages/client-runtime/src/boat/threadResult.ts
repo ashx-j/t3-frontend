@@ -371,12 +371,14 @@ export function createThreadWorkAtoms(input: {
       if (ref === null || source === null) return null;
       const { environmentId } = ref;
       const isConnected = get(input.isConnectedAtom(environmentId));
+      const power = get(input.powerAtom(environmentId));
       return liveThreadWork({
         source,
         isConnected,
         copy: get(input.copyAtom(environmentId))?.copy ?? null,
         isOutdated: get(input.openCopyAtom(ref))?.isOutdated === true,
-        isAsleep: get(input.powerAtom(environmentId)) === "asleep" && !get(input.awaitsCopiesAtom),
+        // Boat can take minutes to stop a VM, and the app already calls it asleep.
+        isAsleep: (power === "asleep" || power === "stopping") && !get(input.awaitsCopiesAtom),
         answer: isConnected ? get(input.answerAtom(ref)) : null,
       });
     });

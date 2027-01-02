@@ -3157,7 +3157,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
       submissionBlocked ||
-      !readCanOperateThreads(environmentId)
+      !readCanOperateThreads(uploadEnvironmentId)
     ) {
       event?.preventDefault();
       return false;

@@ -24,7 +24,6 @@ import { readProject } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
-import { readEnvironment } from "../state/environments";
 import { environmentSession } from "../state/session";
 import { vcsEnvironment } from "../state/vcs";
 import { waitForAtomValue } from "../state/waitForAtomValue";
@@ -73,15 +72,20 @@ function projectTransfer(get: <A>(atom: Atom.Atom<A>) => A, { hostId, send }: Tr
 
 /** Has the machine with the project push the files of a message or a moved thread to its VM. */
 export function sendProjectFiles(entry: TransferSend, recoverTryId?: string) {
-  const request = projectTransfer((atom) => appAtomRegistry.get(atom), entry);
+  const read = () => projectTransfer((atom) => appAtomRegistry.get(atom), entry);
+  const request = read();
   if (!request) return;
+  const { machine, ...target } = request;
+  // Only a machine that can come back is worth the wait.
+  if (recoverTryId && typeof machine === "string" && machine !== "disconnected") return;
   void runAtomCommand(appAtomRegistry, boatEnvironment.sendProjectFiles, {
-    ...request,
+    ...target,
+    readMachine: () => read()?.machine ?? "disconnected",
     ...(recoverTryId && { recoverTryId }),
   });
 }
 
-/** A window can close after it claimed a transfer but before it started the terminal. */
+/** A window can close, or lose the machine, after it claimed a transfer. */
 export function startRecoveringTransfers(): () => void {
   const stop = watchFileTransfers(
     appAtomRegistry,
@@ -92,9 +96,12 @@ export function startRecoveringTransfers(): () => void {
   const timer = window.setInterval(() => {
     for (const entry of appAtomRegistry.get(threadSends.sendsAtom).values()) {
       const { state, transfer } = entry.send;
-      const isOver = state.phase === "failed" || state.phase === "sent";
-      if (transfer?.phase === "waiting" && !transfer.started && !isOver)
-        sendProjectFiles(entry, transfer.tryId);
+      if (state.phase !== "waiting" || !transfer || transfer.phase === "arrived") continue;
+      // Before its start, the starter itself soon says that no machine could send.
+      const canSend =
+        typeof projectTransfer((atom) => appAtomRegistry.get(atom), entry)?.machine === "object";
+      // The starter refuses while another window still takes care of it.
+      if (transfer.started || canSend) sendProjectFiles(entry, transfer.tryId);
     }
   }, 60_000);
   return () => {
@@ -110,14 +117,21 @@ const SETTLE_MS = 2_000;
 export async function settleLocalWork(
   cloud: CloudDraft,
   baseRef: string | null,
-): Promise<ProjectWork | null> {
+): Promise<ProjectWork | null | "away"> {
   if (!takesLocalWork(cloud)) return null;
   const source = cloud.source.environmentId;
   if (source !== cloud.starterId) {
     if (cloud.project?.source === "files") return null;
+    const isConnected = await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentPresentations.connectionPhaseAtom(source),
+      predicate: (phase) => phase === "connected",
+      timeoutMs: SETTLE_MS,
+    });
+    if (!isConnected) return "away";
     const project = readProject(cloud.source);
     const cwd = project?.workspaceRoot;
-    if (!cwd || readEnvironment(source)?.connection.phase !== "connected") return null;
+    if (!cwd) return null;
     const result = await runAtomCommand(
       appAtomRegistry,
       boatEnvironment.refreshProjectWork,

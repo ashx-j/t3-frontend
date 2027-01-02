@@ -33,6 +33,8 @@ export const KnownBoatThreadVmFailure = Schema.Union([
     reason: Schema.Literal("project-failed"),
     message: Schema.String,
     githubAccess: Schema.optionalKey(Schema.Literal(true)),
+    /** The machine that has the project lost its folder, so it cannot send the files instead. */
+    folderGone: Schema.optionalKey(Schema.Literal(true)),
     repositoryUrl: Schema.optionalKey(BoatGitHubRepositoryUrl),
   }),
 ]);
