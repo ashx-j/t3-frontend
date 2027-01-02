@@ -3302,6 +3302,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const cloudMoveBannerItem = useCloudMoveBanner(routeThreadRef, activeThreadShell);
+  const isFirstConnection = useIsFirstConnection(activeEnvironment);
   const composerBannerItems = (() => {
     const handoffItem = cloudMoveBannerItem ?? threadHandoffBannerItem;
     const handoffItems = handoffItem ? [handoffItem] : [];
@@ -3378,7 +3379,13 @@ export default function ChatView(props: ChatViewProps) {
         : [];
     const systemItems = cloudSend.isUnsent
       ? []
-      : [...cloudSend.agentFilesNotice, ...systemComposerBannerItems];
+      : [
+          ...cloudSend.agentFilesNotice,
+          // The startup card already has the first connection as a step.
+          ...(cloudStartup !== null && isFirstConnection
+            ? systemComposerBannerItems.filter(({ group }) => group !== "environment")
+            : systemComposerBannerItems),
+        ];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -4053,7 +4060,6 @@ export default function ChatView(props: ChatViewProps) {
     workLocallyResendReady,
   ]);
 
-  const isFirstConnection = useIsFirstConnection(activeEnvironment);
   const shownThreadSyncPhase = isFirstConnection
     ? threadSyncPhase
     : activeEnvironmentUnavailable

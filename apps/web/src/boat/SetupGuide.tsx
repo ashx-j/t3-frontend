@@ -253,7 +253,7 @@ export default function SetupGuide({
             ? gt`Setup failed`
             : gt`About 1 minute`,
     agents: gt`One agent required`,
-    files: gt`Agent files`,
+    files: null,
   };
   const machinePicker = (
     <MachinePicker
@@ -458,9 +458,11 @@ export default function SetupGuide({
                     className={cn("flex min-w-0 flex-col gap-0.5", page !== id && "max-sm:hidden")}
                   >
                     <span className="font-medium">{steps[id]}</span>
-                    <span className="hidden truncate text-xs text-muted-foreground sm:block">
-                      {labels[id]}
-                    </span>
+                    {labels[id] ? (
+                      <span className="hidden truncate text-xs text-muted-foreground sm:block">
+                        {labels[id]}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               ))}

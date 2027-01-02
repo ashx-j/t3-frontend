@@ -68,6 +68,7 @@ export function readCloudThreadMenu(
         {
           id: "take-back",
           label: isMove ? m(msg("Cancel move")) : m(msg("Edit message")),
+          icon: "undo-2",
           disabled: isTakingBack,
         },
         ...(isOnThreadVm(environmentId) ? [{ ...deleteItem(m), disabled: isTakingBack }] : []),
@@ -88,8 +89,8 @@ export function readCloudThreadMenu(
       ...(settlementHost(threadRef)
         ? [
             thread?.settledOverride === "settled"
-              ? { id: "unsettle" as const, label: m(msg("Un-settle thread")) }
-              : { id: "settle" as const, label: m(msg("Settle thread")) },
+              ? { id: "unsettle" as const, label: m(msg("Un-settle thread")), icon: "undo-2" }
+              : { id: "settle" as const, label: m(msg("Settle thread")), icon: "circle-check" },
           ]
         : []),
       ...(canMarkUnread
