@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { BUNDLE_REF } from "./ThreadVmLocalWork.ts";
+import { BUNDLE_REF, UNBORN_BUNDLE_REF } from "./ThreadVmLocalWork.ts";
 
 /** For one command of Git. */
 const LIMITS = { timeoutMs: 2 * 60_000, maxOutputBytes: 32 * 1024 * 1024 };
@@ -41,6 +41,19 @@ export interface CheckoutStatus {
   readonly submodules: ReadonlyArray<string>;
   readonly nestedRepositories: ReadonlyArray<string>;
 }
+const isEnv = (file: string) => /(^|\/)\.env(?:\.[^/]*)?(\/|$)/i.test(file);
+export const withoutEnv = (status: CheckoutStatus): CheckoutStatus => ({
+  ...status,
+  changed: status.changed.filter((file) => !isEnv(file)),
+  untracked: status.untracked.filter((file) => !isEnv(file)),
+  ignoredFiles: [
+    ...new Set([
+      ...status.changed.filter(isEnv),
+      ...status.untracked.filter(isEnv),
+      ...status.ignoredFiles,
+    ]),
+  ],
+});
 export const NO_STATUS: CheckoutStatus = {
   changed: [],
   untracked: [],
@@ -390,17 +403,25 @@ export const makeWith = Effect.fnUntraced(function* (limits: typeof LIMITS) {
       ...remotes.map((remote) => `refs/remotes/${remote}`),
     ]);
 
-  /** The commits from GitHub's branches up to `head` as a bundle. Returns its size. */
+  /** A bundle excludes its starting commit or remote history, unless it must stand alone. */
   const writeBundle = Effect.fn("CheckoutWork.writeBundle")(function* (input: {
     readonly store: string;
     readonly cwd: string;
     readonly head: string;
     readonly remotes: ReadonlyArray<string>;
     readonly file: string;
+    readonly start?: string;
+    readonly unborn?: boolean;
   }) {
     const { cwd, file, head, remotes, store } = input;
-    yield* execute(store, [`--git-dir=${store}`, "update-ref", BUNDLE_REF, head]);
-    const onGitHub = yield* readGitHubBranches(cwd, remotes);
+    const ref = input.unborn ? UNBORN_BUNDLE_REF : BUNDLE_REF;
+    yield* execute(store, [`--git-dir=${store}`, "update-ref", ref, head]);
+    const exclude =
+      input.unborn || (!input.start && remotes.length === 0)
+        ? ""
+        : input.start
+          ? `^${input.start}`
+          : yield* readGitHubBranches(cwd, remotes);
     yield* execute(
       store,
       [
@@ -413,7 +434,7 @@ export const makeWith = Effect.fnUntraced(function* (limits: typeof LIMITS) {
         file,
         "--stdin",
       ],
-      { stdin: `${BUNDLE_REF}\n${onGitHub}` },
+      { stdin: `${ref}\n${exclude}` },
     );
     return yield* fs.stat(file).pipe(
       Effect.map(({ size }) => Number(size)),

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SimlockDeviceHostConfig } from "@t3tools/contracts/device";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -1217,6 +1217,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.notInclude(JSON.stringify(encodeServerSettings(forClient)), key);
 
       yield* service.updateSettings({ boat: forClient.boat });
+      const storageEnvironmentId = EnvironmentId.make("storage");
+      yield* service.updateSettings({ boat: { storageEnvironmentId } });
+      assert.include(yield* fs.readFileString(config.settingsPath), storageEnvironmentId);
+      assert.equal((yield* service.getSettings).boat.storageEnvironmentId, storageEnvironmentId);
+      yield* service.updateSettings({ boat: { storageEnvironmentId: null } });
+      assert.isNull((yield* service.getSettings).boat.storageEnvironmentId);
       assert.equal((yield* service.getSettings).boat.apiKey, key);
       yield* service.updateSettings({ boat: { apiKey: "" } });
       assert.equal((yield* service.getSettings).boat.apiKey, "");

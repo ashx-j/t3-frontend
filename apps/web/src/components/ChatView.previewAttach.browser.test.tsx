@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -9,9 +10,11 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
+  dispatchedCommands,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 
@@ -29,6 +32,7 @@ const desktop = vi.hoisted(() => {
     new Proxy(() => stub(), { get: (_target, key) => (key === "then" ? undefined : stub()) });
   const preview = {
     captureScreenshot: vi.fn(),
+    pickElement: vi.fn(),
     readArtifact: vi.fn<(id: string, maxBytes: number) => Promise<Uint8Array>>(),
     revealArtifact: vi.fn(async () => undefined),
     recording: stub(),
@@ -131,6 +135,7 @@ vi.mock(import("~/browser/browserRecording"), async (original) => ({
 // The vi.mock factories read this shared state, so each test starts from a clean copy.
 function setup(recordingRuntimeTabId: string | null = null) {
   desktop.preview.captureScreenshot.mockReset();
+  desktop.preview.pickElement.mockReset();
   desktop.preview.readArtifact.mockReset();
   desktop.preview.revealArtifact.mockClear();
   desktop.stopBrowserRecording.mockReset();
@@ -138,11 +143,14 @@ function setup(recordingRuntimeTabId: string | null = null) {
   desktop.compression = null;
 }
 
-async function openThreadWithBrowser(threadIds: ReadonlyArray<string>) {
+async function openThreadWithBrowser(
+  threadIds: ReadonlyArray<string>,
+  handoff?: FakeThread["handoff"],
+) {
   // Wide enough for the docked right panel, as on a desktop window.
   await page.viewport(1600, 1000);
   await using stack = new AsyncDisposableStack();
-  const threads = threadIds.map((id) => threadWithHistory(id, 1));
+  const threads = threadIds.map((id) => ({ ...threadWithHistory(id, 1), handoff }));
   stack.use(installFakeEnvironment(threads, { acceptCommands: true }));
   stack.use(await openApp(`/${ENVIRONMENT_ID}/${threads[0]!.id}`));
   await expect.element(page.getByText(`Answer 0 for ${threadIds[0]}.`)).toBeVisible();
@@ -206,3 +214,33 @@ it.each(["screenshot", "recording"] as const)(
     await expect.element(page.getByText("Unable to add to chat")).not.toBeInTheDocument();
   },
 );
+
+it("keeps a direct preview annotation in the draft while the thread moves", async () => {
+  setup();
+  const { app, threads } = await openThreadWithBrowser(["moving"], {
+    state: "departing",
+    handoffId: "move",
+    label: "Cloud",
+    environmentId: EnvironmentId.make("destination"),
+  });
+  await using _app = app;
+  desktop.preview.pickElement.mockResolvedValue({
+    submission: "send",
+    annotation: {
+      id: "annotation",
+      pageUrl: "about:blank",
+      pageTitle: "Preview",
+      comment: "Adjust the spacing",
+      elements: [],
+      regions: [{ id: "region", rect: { x: 10, y: 20, width: 100, height: 50 } }],
+      strokes: [],
+      styleChanges: [],
+      screenshot: null,
+      createdAt: "2026-09-06T10:00:00.000Z",
+    },
+  });
+  await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
+  await expect.element(page.getByText("Annotation attached to draft")).toBeVisible();
+  expect(draftOf(threads[0]!.id)?.previewAnnotations[0]?.comment).toBe("Adjust the spacing");
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
+});

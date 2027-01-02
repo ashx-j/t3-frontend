@@ -390,7 +390,7 @@ function HostPressureAgentRow(props: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const collapseWarning = use(CollapseWarning);
   const canMove =
-    useCanMoveThreads(props.environmentId) &&
+    useCanMoveThreads(props.environmentId, threadId) &&
     props.canMove &&
     thread !== null &&
     threadCanMoveNow(thread);

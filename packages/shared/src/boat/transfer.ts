@@ -24,6 +24,8 @@ export type TransferAction =
       readonly remoteName?: string;
       readonly includeUncommitted: boolean;
       readonly canUseGitHub?: boolean;
+      readonly githubBranchOnly?: boolean;
+      readonly repositoryUrl?: string;
     })
   | (TransferRemote & {
       readonly mode: "branch" | "folder";
@@ -50,6 +52,14 @@ export function transferEnvironment(action: TransferAction, windows: boolean) {
     T3B_HOME: "inHome" in action && action.inHome ? "1" : "0",
     T3B_MODE: action.mode,
     T3B_FILES: action.mode === "send" && !action.includeUncommitted ? "0" : "1",
+    T3B_BRANCH_ONLY: action.mode === "send" && action.githubBranchOnly ? "1" : "0",
+    T3B_REPOSITORY:
+      action.mode === "send"
+        ? (action.repositoryUrl ?? "")
+            .toLowerCase()
+            .replace(/\.git$/, "")
+            .replace("https://github.com/", "")
+        : "",
     T3B_GITHUB: action.mode === "send" && action.canUseGitHub ? "1" : "0",
     T3B_REMOTE: action.mode === "send" ? (action.remoteName ?? "origin") : "origin",
     T3B_BASE:

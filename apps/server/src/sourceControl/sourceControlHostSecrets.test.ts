@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { DeviceHostId } from "@t3tools/contracts/device";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -158,7 +159,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
           openrouter: "",
           elevenlabs: "",
         },
-        boat: { apiKey: source("boat#key"), setupCommands: "", machineSize: "default" },
+        boat: { ...DEFAULT_SERVER_SETTINGS.boat, apiKey: source("boat#key") },
         usageLimitSources,
         textGenerators: {},
         easDeviceHosts,

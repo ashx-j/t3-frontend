@@ -76,7 +76,7 @@ import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
-import { isThreadGoneAtom } from "../../boat/threadSends";
+import { isThreadGoneAtom, settlementHostAtom } from "../../boat/threadSends";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
@@ -1163,7 +1163,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     AuthOrchestrationOperateScope,
   );
   const canTriageThread = !isTriageDenied && !isThreadGone;
-  const settlementSupported = props.settlementSupported && !isThreadGone;
+  const storageHost = useAtomValue(settlementHostAtom(threadKey));
+  const settlementSupported = isThreadGone ? storageHost !== null : props.settlementSupported;
   const waitsForSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),

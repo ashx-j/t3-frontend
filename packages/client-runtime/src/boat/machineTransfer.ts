@@ -10,13 +10,25 @@ import type {
 } from "@t3tools/contracts/environment";
 import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
 import * as Effect from "effect/Effect";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 import { request, subscribe } from "../rpc/client.ts";
-import { runEnvironmentCommand, runEnvironmentRpcCommand } from "../state/runtime.ts";
-import { commitOf, githubRemote, projectBase, projectLocalWork } from "./localWork.ts";
+import {
+  runAtomCommand,
+  runEnvironmentCommand,
+  runEnvironmentRpcCommand,
+} from "../state/runtime.ts";
+import { type createVcsEnvironmentAtoms, readRefExists } from "../state/vcs.ts";
+import {
+  commitOf,
+  githubRemote,
+  projectBase,
+  projectRefQuery,
+  projectLocalWork,
+} from "./localWork.ts";
 import { type MachineTransfer, runTransferTerminal } from "./transferTerminal.ts";
 
 /** @public */
@@ -71,6 +83,30 @@ export function projectMachine(
   };
 }
 
+/** An unborn HEAD has no entry in the local ref list, even after a refresh. */
+export async function readLocalBranch(
+  registry: AtomRegistry.AtomRegistry,
+  vcs: {
+    readonly [K in "readRefs" | "refreshLocalStatusForPicker"]: Pick<
+      ReturnType<typeof createVcsEnvironmentAtoms>[K],
+      "label" | "run"
+    >;
+  },
+  target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
+) {
+  const signal = AbortSignal.timeout(5_000);
+  const listed = await readRefExists(registry, vcs.readRefs, { ...target, localOnly: true });
+  if (listed !== false) return listed;
+  const status = await runAtomCommand(
+    registry,
+    vcs.refreshLocalStatusForPicker,
+    { environmentId: target.environmentId, input: { cwd: target.cwd, omitResult: false } },
+    { signal, reportFailure: false },
+  );
+  if (status._tag !== "Success" || "omitted" in status.value || !status.value.isRepo) return null;
+  return status.value.refName === target.name;
+}
+
 /** By checkout, how many commits the last full status counted, and for what. */
 const counts = new Map<
   string,
@@ -84,7 +120,7 @@ const readProjectWork = Effect.fn("Boat.readProjectWork")(function* (input: {
   readonly remote: string;
 }) {
   const { source, cwd, base, remote } = input;
-  const query = projectBase(base, remote);
+  const query = projectRefQuery(base, remote);
   const [local, refs] = yield* Effect.all(
     [
       runEnvironmentRpcCommand(source, WS_METHODS.vcsRefreshStatus, { cwd, localOnly: true }),
@@ -98,7 +134,8 @@ const readProjectWork = Effect.fn("Boat.readProjectWork")(function* (input: {
     { concurrency: "unbounded" },
   );
   if ("omitted" in local) return null;
-  const branch = query ?? local.refName;
+  const branch = projectBase(base ?? local.refName, remote, local.refName, refs);
+  if (branch === undefined) return null;
   const upstream = `refs/remotes/${remote}/${branch}`;
   const isCounted = refs.refs.some(
     (ref) => ref.name === branch && !ref.isRemote && ref.current && ref.upstreamRef === upstream,
@@ -137,7 +174,12 @@ export const sendProjectFiles = Effect.fn("Boat.sendProjectFiles")(function* (in
   readonly source: EnvironmentId;
   readonly projectId: ProjectId;
   readonly threadId: ThreadId;
-  readonly machine: ProjectMachine | "disconnected" | "permission";
+  readonly machine:
+    | ProjectMachine
+    | "disconnected"
+    | "permission"
+    | "other-repository"
+    | "missing-checkout";
   readonly recoverTryId?: string;
 }) {
   const { starter, source, threadId, machine } = input;
@@ -147,6 +189,7 @@ export const sendProjectFiles = Effect.fn("Boat.sendProjectFiles")(function* (in
     threadId,
     claim: true,
     source: { environmentId: source, projectId: input.projectId },
+    acceptsGitHubBranch: true,
     acceptsFolder: typeof machine === "string" || machine.folder !== undefined,
     ...(input.recoverTryId && { recoverTryId: input.recoverTryId }),
   });
@@ -178,6 +221,8 @@ export const sendProjectFiles = Effect.fn("Boat.sendProjectFiles")(function* (in
         remoteName: machine.remoteName,
         includeUncommitted: includeUncommitted === true,
         ...(canUseGitHub && { canUseGitHub }),
+        ...(ticket.githubBranchOnly && { githubBranchOnly: true }),
+        ...(ticket.repositoryUrl && { repositoryUrl: ticket.repositoryUrl }),
       },
     },
     started.pipe(Effect.provideContext(context), Effect.timeout("5 seconds"), Effect.ignore),

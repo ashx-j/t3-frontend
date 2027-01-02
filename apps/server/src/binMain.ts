@@ -36,6 +36,9 @@ export async function runCliCommand() {
       // Exit 2 identifies document rejections; OS and process failures remain retryable.
       process.exitCode = 2;
     }
+  } else if (command === "__boat-template-database" && process.argv[3]) {
+    const { createTemplateDatabase } = await import("./boat/templateDatabase.ts");
+    await createTemplateDatabase(process.argv[3]);
   } else if (command === "__service-preflight") {
     // The launcher checks the staged runtime again on the user's restart path.
     enableCliCompileCache();

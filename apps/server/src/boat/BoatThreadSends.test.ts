@@ -91,7 +91,19 @@ const layerLocalWork = (beforePack: Effect.Effect<void>) =>
   Layer.effect(
     LocalWork.LocalWork,
     Effect.map(FileSystem.FileSystem, (fs) => ({
-      needsFiles: () => Effect.succeed(false),
+      githubCheckout: () => Effect.succeed(fallback),
+      completeSnapshot: ({ baseRef }) =>
+        Effect.gen(function* () {
+          yield* beforePack;
+          return {
+            branch: baseRef ?? "main",
+            push: {
+              repository: yield* fs.makeTempDirectoryScoped(),
+              bytes: 1,
+              head: "a".repeat(40),
+            },
+          };
+        }).pipe(Effect.orDie),
       read: () => Effect.never,
       pack: ({ files, baseRef }) =>
         Effect.gen(function* () {
@@ -100,6 +112,7 @@ const layerLocalWork = (beforePack: Effect.Effect<void>) =>
           yield* fs.writeFileString(bundlePath, "bundle");
           return {
             sent: LOCAL_WORK,
+            ...(!files && { checkout: fallback }),
             branch: baseRef ?? "main",
             ...(files && {
               files,
@@ -120,6 +133,8 @@ const layerLocalWork = (beforePack: Effect.Effect<void>) =>
 const fakeVms = Effect.gen(function* () {
   const calls = yield* Queue.unbounded<"start" | "sign in">();
   const removals = yield* Queue.unbounded<EnvironmentId>();
+  const starts = yield* Queue.unbounded<EnvironmentId>();
+  const branches = yield* Queue.unbounded<string | null>();
   const server = (
     outcome: Outcome,
     {
@@ -132,7 +147,7 @@ const fakeVms = Effect.gen(function* () {
       onBoat = null,
       exists = () => Effect.succeed(true),
     }: {
-      readonly ready?: Effect.Effect<void, BoatThreadVmError>;
+      readonly ready?: ReturnType<BoatThreadVms.BoatThreadVms["Service"]["ready"]>;
       readonly signIn?: ReturnType<BoatThreadVms.BoatThreadVms["Service"]["signIn"]>;
       readonly transferVm?: BoatThreadVms.BoatThreadVms["Service"]["transferVm"];
       readonly clearTransfer?: BoatThreadVms.BoatThreadVms["Service"]["clearTransfer"];
@@ -155,17 +170,22 @@ const fakeVms = Effect.gen(function* () {
       ),
       Layer.provide(
         Layer.succeed(BoatThreadVms.BoatThreadVms, {
+          noteActivity: Effect.void,
           changes: Stream.make([]).pipe(Stream.concat(Stream.never)),
           onBoat: Stream.make(onBoat).pipe(Stream.concat(Stream.never)),
           read: Effect.never,
           exists,
           wake: () => Effect.never,
-          start: () => Effect.void,
+          start: ({ environmentId }) => Queue.offer(starts, environmentId).pipe(Effect.asVoid),
           pair: () => Effect.never,
           ready: () => Effect.andThen(Queue.offer(calls, "start"), ready),
           transferVm,
           clearTransfer,
-          signIn: () => Effect.andThen(Queue.offer(calls, "sign in"), signIn),
+          signIn: ({ branch }) =>
+            Queue.offer(branches, branch).pipe(
+              Effect.andThen(Queue.offer(calls, "sign in")),
+              Effect.andThen(signIn),
+            ),
           remove: (environmentId) => Effect.andThen(Queue.offer(removals, environmentId), removed),
           forget: () => Effect.void,
         }),
@@ -184,7 +204,7 @@ const fakeVms = Effect.gen(function* () {
       ),
       Layer.provide(layerLocalWork(beforePack)),
     );
-  return { calls, removals, server };
+  return { calls, starts, removals, branches, server };
 });
 
 const awaitSend = (phase: BoatThreadSend["state"]["phase"]) =>
@@ -352,6 +372,55 @@ it.effect("keeps an accepted message through a restart, a failure, a repeat and 
   }).pipe(Effect.provide(layerServerDisk)),
 );
 
+it.effect("an agent starts a files VM before packing and can retry a rejected send", () =>
+  Effect.gen(function* () {
+    const { server, starts, removals } = yield* fakeVms;
+    const message = input();
+    const request = {
+      ...message,
+      files: true,
+      launch: { ...message.launch, creationSource: "mcp" as const },
+    };
+    let limited = true;
+    const removed = Effect.gen(function* () {
+      if (limited) {
+        limited = false;
+        return yield* new BoatDeleteThreadError({
+          failure: { reason: "boat", problem: { reason: "limit-reached", retryAfterSeconds: 60 } },
+        });
+      }
+      return { vm: "deleted" as const, keptBecause: null };
+    });
+    const attempts: EnvironmentId[] = [];
+    const beforePack = Effect.gen(function* () {
+      attempts.push(Option.getOrThrow(yield* Queue.poll(starts)));
+    });
+    yield* Effect.gen(function* () {
+      const sends = yield* BoatThreadSends.BoatThreadSends;
+      assert.equal(yield* reasonOf(sends.send(request)), "attachment-unavailable");
+      assert.equal(yield* Queue.take(removals), attempts[0]);
+      yield* TestClock.adjust("30 seconds");
+      assert.deepStrictEqual(yield* Queue.clear(removals), []);
+      yield* TestClock.adjust("30 seconds");
+      assert.equal(yield* Queue.take(removals), attempts[0]);
+      yield* saveNotes;
+      yield* sends.send(request);
+      yield* sends.send(request);
+      assert.lengthOf(attempts, 2);
+      assert.notEqual(attempts[1], attempts[0]);
+      assert.equal((yield* sends.detailsOf(THREAD))?.environmentId, attempts[1]);
+      assert.deepStrictEqual(yield* Queue.clear(starts), []);
+    }).pipe(
+      Effect.provide(
+        server(Effect.never, {
+          beforePack,
+          removed,
+        }),
+      ),
+    );
+  }).pipe(Effect.provide(layerServerDisk)),
+);
+
 it.effect("lists a message while its local work is packed, and only a cancel stops that", () =>
   Effect.gen(function* () {
     yield* saveNotes;
@@ -377,6 +446,7 @@ it.effect("lists a message while its local work is packed, and only a cancel sto
 
       const cancelled = yield* Effect.forkScoped(reasonOf(cancelledSend));
       assert.deepStrictEqual((yield* awaitPacking([ENVIRONMENT])).sends, []);
+      assert.equal(yield* sends.threadOf(ENVIRONMENT), THREAD);
       yield* cancel;
       assert.strictEqual(yield* Fiber.join(cancelled), "discarded");
       yield* awaitPacking([]);
@@ -728,47 +798,59 @@ it.effect(
     }).pipe(Effect.provide(layerServerDisk)),
 );
 
-it.effect("can drop the failed transfer for GitHub only for the try the user saw", () =>
-  Effect.gen(function* () {
-    yield* saveNotes;
-    const { server, calls } = yield* fakeVms;
-    yield* Effect.gen(function* () {
-      const sends = yield* BoatThreadSends.BoatThreadSends;
-      yield* sends.send(fromAnotherMachine);
-      const ticket = yield* sends.readTransfer(THREAD, { claim: true });
-      yield* sends.failTransfer({
-        threadId: THREAD,
-        claimId: ticket!.claimId!,
-        problem: "disconnected",
-      });
-      assert.isTrue((yield* awaitSend("failed"))?.transfer?.canUseGitHub);
-      assert.equal(
-        yield* reasonOf(
-          sends.retry({ threadId: THREAD, environmentId: ENVIRONMENT, githubInsteadOf: "stale" }),
+it.effect.each(["main", "upstream/release", "origin/release"])(
+  "uses the saved branch %s when dropping the failed transfer for GitHub",
+  (baseRef) =>
+    Effect.gen(function* () {
+      yield* saveNotes;
+      const { server, calls, branches } = yield* fakeVms;
+      yield* Effect.gen(function* () {
+        const sends = yield* BoatThreadSends.BoatThreadSends;
+        yield* sends.send({
+          ...fromAnotherMachine,
+          launch: {
+            ...fromAnotherMachine.launch,
+            creationSource: "web",
+            workspaceStrategy: { type: "worktree", baseRef },
+          },
+        });
+        const ticket = yield* sends.readTransfer(THREAD, { claim: true });
+        assert.equal(ticket?.baseRef, baseRef);
+        yield* sends.failTransfer({
+          threadId: THREAD,
+          claimId: ticket!.claimId!,
+          problem: "disconnected",
+        });
+        assert.isTrue((yield* awaitSend("failed"))?.transfer?.canUseGitHub);
+        assert.equal(
+          yield* reasonOf(
+            sends.retry({ threadId: THREAD, environmentId: ENVIRONMENT, githubInsteadOf: "stale" }),
+          ),
+          "other-send",
+        );
+        yield* sends.retry({
+          threadId: THREAD,
+          environmentId: ENVIRONMENT,
+          githubInsteadOf: ticket!.tryId,
+        });
+        assert.isNull(yield* sends.readTransfer(THREAD));
+        assert.equal(yield* Queue.take(calls), "start");
+        assert.equal(yield* Queue.take(branches), baseRef);
+        assert.isUndefined((yield* awaitSend("delivering"))?.transfer);
+      }).pipe(
+        Effect.provide(
+          server(Effect.never, {
+            ready: Effect.void,
+            transferVm: () =>
+              Effect.succeed({
+                address: "https://vm.example",
+                ready: Effect.never,
+                run: () => Effect.never,
+              }),
+          }),
         ),
-        "other-send",
       );
-      yield* sends.retry({
-        threadId: THREAD,
-        environmentId: ENVIRONMENT,
-        githubInsteadOf: ticket!.tryId,
-      });
-      assert.isNull(yield* sends.readTransfer(THREAD));
-      assert.equal(yield* Queue.take(calls), "start");
-      assert.isUndefined((yield* awaitSend("waiting"))?.transfer);
-    }).pipe(
-      Effect.provide(
-        server(Effect.never, {
-          transferVm: () =>
-            Effect.succeed({
-              address: "https://vm.example",
-              ready: Effect.never,
-              run: () => Effect.never,
-            }),
-        }),
-      ),
-    );
-  }).pipe(Effect.provide(layerServerDisk)),
+    }).pipe(Effect.provide(layerServerDisk)),
 );
 
 it.effect("starts from GitHub's branch when the script finds nothing that GitHub lacks", () =>
@@ -1010,6 +1092,44 @@ it.effect("a files retry packs the agent's original worktree branch even without
   }).pipe(Effect.provide(layerServerDisk)),
 );
 
+it.effect("a local files retry keeps its VM when the client disconnects during packing", () =>
+  Effect.gen(function* () {
+    yield* saveNotes;
+    const { server, starts, removals } = yield* fakeVms;
+    const gate = yield* Queue.unbounded<void>();
+    const denied = Effect.fail(
+      new BoatThreadVmError({
+        failure: {
+          reason: "project-failed",
+          githubAccess: true,
+          repositoryUrl: fromAnotherMachine.project.repositoryUrl,
+          message: "No access",
+        },
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const sends = yield* BoatThreadSends.BoatThreadSends;
+      const request = input();
+      yield* sends.send(request);
+      yield* awaitSend("failed");
+      const retry = yield* Effect.forkScoped(
+        sends.retry({
+          environmentId: ENVIRONMENT,
+          threadId: THREAD,
+          filesFrom: { projectId: request.projectId },
+        }),
+      );
+      const vm = yield* Queue.take(starts);
+      const leaving = yield* Effect.forkScoped(Fiber.interrupt(retry));
+      yield* Queue.offer(gate, undefined);
+      yield* Fiber.join(leaving);
+      assert.notEqual(vm, ENVIRONMENT);
+      assert.equal((yield* sends.detailsOf(THREAD))?.environmentId, vm);
+      assert.deepStrictEqual(yield* Queue.clear(removals), []);
+    }).pipe(Effect.provide(server(denied, { beforePack: Queue.take(gate) })));
+  }).pipe(Effect.provide(layerServerDisk)),
+);
+
 it.effect.each([false, true])(
   "switches a refused clone to files on a fresh VM, move=%s",
   (moving) =>
@@ -1236,8 +1356,13 @@ it.effect("publishes the original after the send expires until the cloud thread 
     yield* TestClock.adjust("31 days");
     yield* Effect.gen(function* () {
       const { changes } = yield* BoatThreadSends.BoatThreadSends;
-      const { sources, moves } = yield* Stream.runHead(changes).pipe(Effect.map(Option.getOrThrow));
+      const { sources, moves, storageThreads } = yield* Stream.runHead(changes).pipe(
+        Effect.map(Option.getOrThrow),
+      );
       assert.deepStrictEqual(sources, []);
+      assert.deepStrictEqual(storageThreads, [
+        { environmentId: ENVIRONMENT, threadId: record.threadId },
+      ]);
       assert.deepStrictEqual(moves, []);
     }).pipe(
       // Boat no longer has the VM.
@@ -1277,6 +1402,7 @@ it.effect("publishes the original after the send expires until the cloud thread 
       yield* sends.end(target, Effect.void);
       assert.deepStrictEqual((yield* read).moves, []);
       assert.deepStrictEqual((yield* read).sources, []);
+      assert.deepStrictEqual((yield* read).storageThreads, []);
     }).pipe(Effect.provide(server(Effect.never, { exists: () => Effect.succeed(present) })));
   }).pipe(Effect.provide(layerServerDisk)),
 );
@@ -1412,4 +1538,281 @@ it.effect.each([fromAnotherMachine, move])(
         assert.notEqual(ticket?.tryId, send.transfer?.tryId);
       }).pipe(Effect.provide(vm));
     }).pipe(Effect.provide(layerServerDisk)),
+);
+
+const fallback = { repositoryUrl: fromAnotherMachine.project.repositoryUrl, subdirectory: null };
+it.effect.each(["agent", "remote", "move", "legacy"] as const)(
+  "delivers a %s request once on the same VM after an access refusal",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* saveNotes;
+      const { server } = yield* fakeVms;
+      const { project, projectId, launch } = fromAnotherMachine;
+      const request =
+        kind === "legacy"
+          ? fromAnotherMachine
+          : kind === "move"
+            ? {
+                ...move,
+                project,
+                projectId,
+                localWork: { transferFrom: source, includeUncommitted: false },
+              }
+            : kind === "agent"
+              ? {
+                  ...input(),
+                  localBase: "caller-worktree",
+                  launch: { ...launch, creationSource: "mcp" as const },
+                }
+              : {
+                  ...input(),
+                  project,
+                  localWorkChoice: "none" as const,
+                  launch: {
+                    ...launch,
+                    workspaceStrategy: { type: "worktree" as const, baseRef: "feature" },
+                  },
+                };
+      const replies = yield* Queue.unbounded<string>();
+      const published: string[] = [];
+      const refusal = yield* Queue.unbounded<typeof fallback>();
+      const vm = server(Effect.never, {
+        ready: Effect.succeed(fallback),
+        transferVm: (target) => {
+          assert.equal(target.environmentId, ENVIRONMENT);
+          assert.deepEqual(target.project, kind === "agent" ? undefined : project);
+          if (target.files) assert.deepEqual(target.fallback, fallback);
+          return Effect.succeed({
+            address: "https://vm.example",
+            ready:
+              kind === "legacy" && !target.files ? Queue.take(refusal) : Effect.succeed(fallback),
+            run: (command) => {
+              if (command.includes("boat-project")) {
+                published.push(command);
+                return Effect.succeed(reply(""));
+              }
+              assert.include(command, '"fullHistory":true');
+              return Queue.take(replies).pipe(Effect.map(reply));
+            },
+          });
+        },
+        signIn: Effect.succeed({
+          sessionId: "delivery",
+          sandboxId: "sandbox",
+          address: "https://vm.example",
+          token: Redacted.make("test"),
+          branch: null,
+          run: () => Effect.never,
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const sends = yield* BoatThreadSends.BoatThreadSends;
+        using delivered = vi
+          .spyOn(ThreadDelivery, "deliver")
+          .mockImplementation((args) => args.beforeLaunch());
+        yield* sends.send(request);
+        const first = (yield* transferProgress("waiting"))!;
+        const { threadId } = first;
+        if (kind === "legacy") {
+          const claim = { claim: true, source: { environmentId: source, projectId } };
+          const early = yield* sends.readTransfer(threadId, claim);
+          assert.equal(early?.includeUncommitted, true);
+          assert.equal(early?.canUseGitHub, true);
+          yield* Queue.offer(refusal, fallback);
+          yield* Queue.offer(replies, "nothing\nbranch=feature\nstayed=1\nsecret=.env\nlimit=500");
+          const next = yield* sends.changes.pipe(
+            Stream.map(({ sends }) => sends[0]),
+            Stream.filter((send) => !!send?.transfer && send.transfer.tryId !== early?.tryId),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          assert.equal(next?.transfer?.from, source);
+          assert.deepEqual(next?.localWork?.leftBehind.ignoredPaths, [".env"]);
+          assert.isNull(yield* sends.readTransfer(threadId, claim));
+          assert.isNull(
+            yield* sends.readTransfer(threadId, {
+              ...claim,
+              acceptsGitHubBranch: true,
+              recoverTryId: early!.tryId,
+            }),
+          );
+        }
+        if (kind !== "agent") {
+          const ticket = yield* sends.readTransfer(threadId, {
+            claim: true,
+            source: { environmentId: source, projectId },
+            acceptsGitHubBranch: true,
+          });
+          assert.equal(ticket?.includeUncommitted, false);
+          assert.equal(ticket?.githubBranchOnly, kind === "move" ? undefined : true);
+          assert.equal(ticket?.baseRef, kind === "move" ? undefined : "feature");
+          assert.equal(ticket?.repositoryUrl, project.repositoryUrl);
+        }
+        const branch = kind === "agent" ? "main" : "feature";
+        const head = "a".repeat(40);
+        yield* Queue.offer(
+          replies,
+          `complete\n${head}\n${head}\nnone\nbranch=${branch}\nstart=${head}\nhead=${head}\ndone`,
+        );
+        const sent = yield* awaitSend("sent");
+        assert.equal(sent?.environmentId, ENVIRONMENT);
+        if (kind === "legacy") assert.deepEqual(sent?.localWork?.leftBehind.ignoredPaths, [".env"]);
+        yield* sends.send(request);
+        assert.equal(delivered.mock.calls.length, 1);
+        assert.lengthOf(published, 1);
+        const delivery = delivered.mock.calls[0]![0];
+        assert.isTrue(delivery.localWork.prepared);
+        assert.equal(delivery.localWork.branch, branch);
+        assert.deepEqual(delivery.conversation, kind === "move" ? conversation : undefined);
+        assert.deepEqual(yield* sends.sourceOf(ENVIRONMENT, threadId), {
+          environmentId: ENVIRONMENT,
+          projectId,
+          ...(kind !== "agent" && { project: { ...project, subdirectory: null } }),
+        });
+      }).pipe(Effect.provide(vm));
+    }).pipe(Effect.provide(layerServerDisk)),
+);
+
+it.effect.each([true, false])(
+  "pins the local checkout before a first VM failure, with local work %s",
+  (includeWork) =>
+    Effect.gen(function* () {
+      yield* saveNotes;
+      const { server } = yield* fakeVms;
+      const fs = yield* FileSystem.FileSystem;
+      yield* Effect.gen(function* () {
+        const sends = yield* BoatThreadSends.BoatThreadSends;
+        yield* sends.send({
+          ...input(),
+          ...(includeWork && { localWork: { includeUncommitted: true } }),
+        });
+        yield* awaitSend("failed");
+        const record = yield* decodeThreadSendRecord(
+          yield* fs.readFileString((yield* folder) + "/send.json"),
+        );
+        assert.deepEqual(record.checkout, fallback);
+        assert.isUndefined(record.payload?.fileFallback);
+        assert.equal(record.payload?.localWork?.start?.hasBundle, includeWork ? true : undefined);
+      }).pipe(Effect.provide(server(templateMissing)));
+    }).pipe(Effect.provide(layerServerDisk)),
+);
+
+it.effect("binds a saved local push to the original checkout on VM replacement", () =>
+  Effect.gen(function* () {
+    yield* saveNotes;
+    const { server } = yield* fakeVms;
+    const replacement = EnvironmentId.make("replacement");
+    const head = "a".repeat(40);
+    const targets: string[] = [];
+    const vm = server(templateMissing, {
+      ready: Effect.succeed(fallback),
+      transferVm: (target) => {
+        if (target.environmentId === replacement) {
+          assert.deepEqual(target.expectedCheckout, fallback);
+          assert.isUndefined(target.fallback);
+          targets.push(target.environmentId);
+          return Effect.fail(
+            new BoatThreadVmError({
+              failure: { reason: "project-failed", message: "Restore the original remote." },
+            }),
+          );
+        }
+        return Effect.succeed({
+          address: "https://vm.example",
+          ready: Effect.succeed(fallback),
+          run: (command) =>
+            Effect.succeed(
+              reply(
+                command.includes("boat-project")
+                  ? ""
+                  : `complete\n${head}\n${head}\nnone\nbranch=main\nstart=${head}\nhead=${head}\ndone`,
+              ),
+            ),
+        });
+      },
+    });
+    yield* Effect.gen(function* () {
+      const sends = yield* BoatThreadSends.BoatThreadSends;
+      yield* sends.send({ ...input(), localWork: { includeUncommitted: true } });
+      assert.equal((yield* awaitSend("failed"))?.transfer?.phase, "arrived");
+      yield* sends.retry({ environmentId: ENVIRONMENT, newEnvironmentId: replacement });
+      const refused = yield* awaitSend("failed");
+      assert.deepEqual(targets, [replacement]);
+      assert.equal(
+        refused?.state.phase === "failed" && refused.state.failure.reason,
+        "project-failed",
+      );
+      assert.deepEqual(refused?.localWork, LOCAL_WORK);
+    }).pipe(Effect.provide(vm));
+  }).pipe(Effect.provide(layerServerDisk)),
+);
+
+it.effect("retries a missing project machine and returns the original draft on cancellation", () =>
+  Effect.gen(function* () {
+    yield* saveNotes;
+    const { server } = yield* fakeVms;
+    const { project, projectId } = fromAnotherMachine;
+    const cleared: string[] = [];
+    const vm = server(Effect.never, {
+      ready: Effect.succeed(fallback),
+      transferVm: () =>
+        Effect.succeed({
+          address: "https://vm.example",
+          ready: Effect.succeed(fallback),
+          run: (command) =>
+            Effect.succeed(reply(command.includes("echo retired") ? "retired" : "limit=10240")),
+        }),
+      clearTransfer: (_, id) => Effect.sync(() => void cleared.push(id)),
+    });
+    yield* Effect.gen(function* () {
+      const sends = yield* BoatThreadSends.BoatThreadSends;
+      yield* sends.send({ ...input(), project, localWorkChoice: "none" });
+      yield* transferProgress("waiting");
+      const claim = {
+        claim: true,
+        source: { environmentId: source, projectId },
+        acceptsGitHubBranch: true,
+      };
+      assert.isNull(yield* sends.readTransfer(THREAD, { ...claim, acceptsGitHubBranch: false }));
+      yield* sends.changes.pipe(
+        Stream.filter(({ sends }) => sends[0]?.transfer?.ready === true),
+        Stream.runHead,
+      );
+      yield* TestClock.adjust("20 seconds");
+      const unavailable = (yield* awaitSend("failed"))!;
+      assert.equal(unavailable.textStart, input().launch.initialMessage.text);
+      assert.match(
+        unavailable.state.phase === "failed" && unavailable.state.failure.reason === "refused"
+          ? unavailable.state.failure.message
+          : "",
+        /connect to both machines/,
+      );
+      yield* sends.retry({ environmentId: ENVIRONMENT });
+      const ticket = yield* sends.readTransfer(THREAD, claim);
+      yield* TestClock.adjust("20 seconds");
+      assert.equal((yield* transferProgress("waiting"))?.transfer?.tryId, ticket?.tryId);
+      yield* sends.failTransfer({
+        threadId: THREAD,
+        claimId: ticket!.claimId!,
+        problem: "disconnected",
+      });
+      const failure = (yield* awaitSend("failed"))!.state;
+      assert.include(failure.phase === "failed" && failure.failure, {
+        transferProblem: "disconnected",
+      });
+      yield* sends.retry({ environmentId: ENVIRONMENT });
+      const retry = yield* sends.readTransfer(THREAD, claim);
+      assert.notEqual(ticket?.tryId, retry?.tryId);
+      assert.isTrue(retry?.githubBranchOnly);
+      const draft = yield* sends.discard({
+        environmentId: ENVIRONMENT,
+        acceptsThreadProjects: true,
+      });
+      assert.equal(draft.launch.initialMessage.text, input().launch.initialMessage.text);
+      assert.deepEqual(draft.project, project);
+      assert.equal(draft.localWorkChoice, "none");
+      assert.isUndefined(draft.localWork);
+      assert.includeMembers(cleared, [ticket!.tryId, retry!.tryId]);
+    }).pipe(Effect.provide(vm));
+  }).pipe(Effect.provide(layerServerDisk)),
 );

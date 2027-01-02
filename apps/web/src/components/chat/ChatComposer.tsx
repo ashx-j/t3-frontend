@@ -2,7 +2,7 @@ import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
-import { readDraftFile, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+import { saveVoiceRecording } from "../../lib/voiceRecordingStore";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -202,6 +202,7 @@ import {
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
 import {
+  recoverDraftFile,
   releaseAttachmentUpload,
   releaseDraftAttachment,
   retryAttachmentUpload,
@@ -1265,9 +1266,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const cancel = () => {
       cancelled = true;
     };
-    // Recordings and files waiting for a cloud move have local bytes even without a server upload.
     for (const file of composerFiles.filter(composerFileNeedsReattach)) {
-      void readDraftFile(file).then((recovered) => {
+      void recoverDraftFile(attachmentDraftTarget, file).then((recovered) => {
         if (!cancelled && recovered) {
           restoreComposerDraftFileBytes(attachmentDraftTarget, file.id, recovered);
         }

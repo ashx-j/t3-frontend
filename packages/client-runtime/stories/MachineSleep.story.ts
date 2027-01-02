@@ -395,7 +395,7 @@ describe("A machine that can sleep", () => {
         t.wakesFail(true),
         t.sleeps,
         Story.advance("20 seconds"),
-        t.expectSleep({ power: "asleep", why: "The cloud machine did not start." }),
+        t.expectSleep({ power: "asleep", why: "The VM did not start." }),
         t.expectSent({ arrivals: 1, ok: "waiting" }),
 
         t.wakesFail(false),
@@ -446,7 +446,7 @@ describe("A machine that can sleep", () => {
 
   it.effect.each([
     { how: { pairingWorks: false }, why: "It does not accept the sign-in of this device." },
-    { how: { pairs: false }, why: "The cloud machine did not answer in time." },
+    { how: { pairs: false }, why: "The VM started, but did not answer in time." },
   ])("says so when a new sign-in does not help: $why", ({ how, why }) => {
     const t = cloud("refused-sign-in");
     return t.run(

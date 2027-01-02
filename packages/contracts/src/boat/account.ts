@@ -4,7 +4,7 @@ import { TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { SecretReference } from "../secretReference.ts";
 import { readUnknownAs } from "./unknown.ts";
 
-/** What a Boat API key must be allowed to do for cloud threads. */
+/** Actions requested on new keys. Older keys can lack host or snapshot.read. */
 export const BOAT_KEY_ACTIONS = [
   "sandbox.create",
   "sandbox.read",
@@ -16,6 +16,7 @@ export const BOAT_KEY_ACTIONS = [
   "exec",
   "account.read",
   "snapshot.read",
+  "host",
 ] as const;
 export const BoatKeyAction = Schema.Literals(BOAT_KEY_ACTIONS);
 export type BoatKeyAction = typeof BoatKeyAction.Type;

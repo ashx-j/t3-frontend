@@ -46,7 +46,9 @@ const AGENT_NAMES: Readonly<Record<BoatAgentFile["agent"], string | null>> = {
 export function AgentFilesSettings({
   environment,
   template,
+  onSavingChange,
 }: {
+  readonly onSavingChange?: ((saving: boolean) => void) | undefined;
   readonly environment: EnvironmentPresentation;
   readonly template: Extract<BoatTemplate, { readonly status: "ready" }>;
 }) {
@@ -74,11 +76,13 @@ export function AgentFilesSettings({
 
   const change = async (enabled: boolean) => {
     setBusy(true);
+    onSavingChange?.(true);
     setFailed(false);
     const result = await setAgentSource({ environmentId, input: { enabled } });
     if (result._tag === "Success") setWasTurnedOff(!enabled);
     else if (!isAtomCommandInterrupted(result)) setFailed(true);
     setBusy(false);
+    onSavingChange?.(false);
   };
 
   const lacksPermission = gt`This connection lacks permission to change this on ${{ machine: label }}.`;

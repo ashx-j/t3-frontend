@@ -3067,6 +3067,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       const canSnoozeSelection = selectedThreads.every(
         (thread) =>
+          !isThreadGone(scopeThreadRef(thread.environmentId, thread.id)) &&
           serverConfigs.has(thread.environmentId) &&
           canSnooze(thread, { now: selectionNow.toISOString() }),
       );
@@ -3444,6 +3445,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
         if (!thread) return;
         const cloudMenu = readCloudThreadMenu(threadRef, messages, {
+          settleThread,
+          unsettleThread,
           confirmAndDeleteThread,
           markThreadUnread,
         });

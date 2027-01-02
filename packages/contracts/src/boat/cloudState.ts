@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId } from "../baseSchemas.ts";
+import { EnvironmentId, ThreadId } from "../baseSchemas.ts";
 import { BoatAgentFilesProblem } from "./agentFiles.ts";
 import { BoatThreadSource } from "./threadBranch.ts";
 import { BoatTemplate } from "./template.ts";
@@ -24,6 +24,9 @@ export const BoatCloudState = Schema.Struct({
    * paired with it. One that disappears without having been `sent` was discarded.
    */
   sends: Schema.Array(BoatThreadSend),
+  storageThreads: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
+  ),
   sources: Schema.optionalKey(Schema.Array(BoatThreadSource)),
   keptVms: Schema.optionalKey(Schema.Array(BoatKeptVm)),
   /** Separate so older clients never mistake a cancelled move for a delivery. */

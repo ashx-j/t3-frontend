@@ -312,7 +312,7 @@ function HostPressureAgentRow(props: {
   });
   const [stopping, setStopping] = useState(false);
   const canMove =
-    useCanMoveThreads(props.environmentId) &&
+    useCanMoveThreads(props.environmentId, threadId) &&
     props.canMove &&
     thread !== null &&
     threadCanMoveNow(thread);

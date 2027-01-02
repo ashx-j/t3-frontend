@@ -58,6 +58,7 @@ import {
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
+import { useCloudStartup, useMoveCard } from "../boat/CloudStartup";
 import { useCloudDraft } from "../boat/useCloudDraft";
 import { useCloudMachine } from "../boat/useCloudMachine";
 import { GoneThreadBar } from "../boat/GoneThreadBar";
@@ -2050,6 +2051,19 @@ export default function ChatView(props: ChatViewProps) {
     // Include optimistic sends to retire the row before the server echo.
     userMessages: timelineMessages.filter((message) => message.role === "user"),
   });
+  const cloudStartup = useCloudStartup({
+    vmId: draftThread?.cloud?.environmentId ?? environmentId,
+    threadId,
+    setup: worktreeSetup,
+    runStatus: serverThreadShell?.runtime?.status ?? null,
+    isFollowUp: timelineMessages.filter((message) => message.role === "user").length > 1,
+    standsIn: cloudSend.standsIn,
+    isLoaded: serverProjection !== null,
+    isSending: isSendBusy && !backgroundSubmissionPending,
+    draftId,
+    controls: cloudSend.controls,
+  });
+  const shownWorktreeSetup = cloudStartup?.setup ?? worktreeSetup;
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
@@ -2060,7 +2074,7 @@ export default function ChatView(props: ChatViewProps) {
     isWorking,
     draftHeroDockRequested,
     backgroundSubmissionPending,
-    hasWorktreeSetupCard: worktreeSetup !== null,
+    hasWorktreeSetupCard: shownWorktreeSetup !== null,
   });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
@@ -3287,11 +3301,10 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  const cloudMoveBannerItem = useCloudMoveBanner(routeThreadRef);
+  const cloudMoveBannerItem = useCloudMoveBanner(routeThreadRef, activeThreadShell);
   const composerBannerItems = (() => {
-    const handoffItems = [threadHandoffBannerItem, cloudMoveBannerItem].filter(
-      (item) => item !== null,
-    );
+    const handoffItem = cloudMoveBannerItem ?? threadHandoffBannerItem;
+    const handoffItems = handoffItem ? [handoffItem] : [];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3352,10 +3365,7 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
-    const cloudBanner =
-      cloudDraft.bannerItem?.id === "cloud-setup"
-        ? null
-        : (cloudDraft.bannerItem ?? cloudSend.bannerItem);
+    const cloudBanner = cloudDraft.bannerItem?.id === "cloud-setup" ? null : cloudDraft.bannerItem;
     const heldSendItems = cloudBanner
       ? [cloudBanner]
       : composerSendHeld
@@ -4080,6 +4090,16 @@ export default function ChatView(props: ChatViewProps) {
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
+  const cloudMoveCard = useMoveCard(routeThreadRef, activeThreadShell);
+  const handoffRows =
+    pendingHandoff && cloudMoveCard ? (
+      <>
+        {cloudMoveCard}
+        {pendingHandoff}
+      </>
+    ) : (
+      (cloudMoveCard ?? pendingHandoff)
+    );
   const timelineFooter =
     !mergeBackPending &&
     !hasThreadNow &&
@@ -4087,10 +4107,10 @@ export default function ChatView(props: ChatViewProps) {
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? (
-      pendingHandoff
+      handoffRows
     ) : (
       <>
-        {pendingHandoff}
+        {handoffRows}
         {mergeBackPending ? (
           <div className="chat-content-lane">
             <PendingMergeBackRow />
@@ -4477,7 +4497,8 @@ export default function ChatView(props: ChatViewProps) {
                       ? (providerStartingRun.providerStarting ?? null)
                       : null
                   }
-                  worktreeSetup={worktreeSetup}
+                  worktreeSetup={shownWorktreeSetup}
+                  setupLead={cloudStartup?.lead ?? null}
                   onCancelWorktreeSetup={onCancelWorktreeSetupStable}
                   retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
                   onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
@@ -4879,6 +4900,7 @@ export default function ChatView(props: ChatViewProps) {
                                   forceNewWorktree={
                                     multipleModelSelections !== null || cloudDraft.active
                                   }
+                                  hidesWorkspace={cloudDraft.active}
                                   ref={branchToolbarRef}
                                   environmentId={activeThread.environmentId}
                                   threadId={activeThread.id}
@@ -4990,6 +5012,7 @@ export default function ChatView(props: ChatViewProps) {
                   forceNewWorktree={
                     multipleModelSelections !== null || cloudDraft.active || cloudSend.standsIn
                   }
+                  hidesWorkspace={cloudDraft.active || cloudSend.standsIn}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}
                   projectId={detailsProjectId}

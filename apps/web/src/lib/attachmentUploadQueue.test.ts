@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   runAtomCommand: vi.fn(),
   readEnvironmentScope: vi.fn(),
   readPreparedConnection: vi.fn(),
-  readVoiceRecording: vi.fn(),
+  readDraftFile: vi.fn(),
   // Verification and minting run as Effects; tests steer them with the settled results above.
   settledEffect: (
     Effect: typeof import("effect/Effect"),
@@ -91,7 +91,8 @@ vi.mock("../state/session", () => ({
 
 vi.mock("./voiceRecordingStore", () => ({
   forgetVoiceRecording: vi.fn(),
-  readVoiceRecording: mocks.readVoiceRecording,
+  saveDraftFile: vi.fn(),
+  readDraftFile: mocks.readDraftFile,
 }));
 
 import {
@@ -220,7 +221,7 @@ describe("attachmentUploadQueue", () => {
     mocks.runAtomCommand.mockReset();
     mocks.readEnvironmentScope.mockReset().mockReturnValue(true);
     mocks.readPreparedConnection.mockReset();
-    mocks.readVoiceRecording.mockReset().mockResolvedValue(null);
+    mocks.readDraftFile.mockReset().mockResolvedValue(null);
     mocks.readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://environment.test/" });
     mocks.runAtomCommand.mockImplementation(
       async (
@@ -460,7 +461,7 @@ describe("attachmentUploadQueue", () => {
       uploadedAttachmentId: "pending-expired-wav",
       uploadEnvironmentId: firstEnvironment,
     };
-    mocks.readVoiceRecording.mockResolvedValue(bytes);
+    mocks.readDraftFile.mockResolvedValue(bytes);
     mocks.executeAtomQuery.mockResolvedValueOnce({
       _tag: "Failure",
       error: { _tag: "AssetAttachmentNotFoundError" },

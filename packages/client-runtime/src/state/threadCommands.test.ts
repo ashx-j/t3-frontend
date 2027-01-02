@@ -43,6 +43,7 @@ import {
   ThreadTriageOutboxStore,
 } from "../platform/threadTriageOutboxStore.ts";
 import { isBranchPullRequestLinkedElsewhere } from "../threadPullRequests.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import type { EnvironmentShellState, EnvironmentShellStatus } from "./shell.ts";
 import {
   applyShellStreamEvent,
@@ -109,6 +110,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   readonly loadEarlier?: () => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
   readonly reconcilePendingWork?: (threadId: ThreadId) => Effect.Effect<void>;
   readonly connected?: boolean;
+  readonly wake?: () => Effect.Effect<void>;
   /** Shared between harnesses to stand in for a restart. */
   readonly storage?: { value: string | null };
   /** Another tab's writes to `storage`. */
@@ -154,6 +156,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     }),
     state: connection,
     session,
+    wake: options?.wake,
   } as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
   const storage = options?.storage ?? { value: null };
   const store = makeThreadTriageOutboxStore(
@@ -231,7 +234,8 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       ),
     ),
   );
-  const commands = createThreadEnvironmentAtoms(runtime, snapshotAtom, history);
+  const projected = Atom.make<Pick<EnvironmentThreadShell, "handoff">>({ handoff: null });
+  const commands = createThreadEnvironmentAtoms(runtime, snapshotAtom, history, () => projected);
   const visibleAtom = commands.snapshotAtom(ENVIRONMENT_ID);
   registry.mount(visibleAtom);
   const pendingSyncAtom = commands.pendingSyncAtom(ENVIRONMENT_ID);
@@ -242,6 +246,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     );
   return {
     registry,
+    projected,
     commands,
     snapshotAtom,
     statusAtom,
@@ -257,6 +262,65 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     connectionFollowed,
   };
 });
+
+it.effect.each(["queue", "start"] as const)(
+  "a %s send respects a handoff that started while waiting for a session",
+  (dispatchMode) =>
+    Effect.gen(function* () {
+      const waiting = yield* Deferred.make<void>();
+      const h = yield* makeHarness({
+        connected: false,
+        wake: () => Deferred.succeed(waiting, undefined).pipe(Effect.asVoid),
+      });
+      h.registry.mount(h.projected);
+      let sent = false;
+      const next = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.startTurn.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: {
+              threadId: THREAD_ID,
+              message: {
+                messageId: MessageId.make("message"),
+                role: "user",
+                text: "Continue",
+                attachments: [],
+              },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              dispatchMode,
+              waitForSession: true,
+              onSent: () => {
+                sent = true;
+              },
+            },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Deferred.await(waiting);
+      h.registry.set(h.projected, {
+        handoff: {
+          state: "departing",
+          handoffId: "move",
+          environmentId: EnvironmentId.make("vm"),
+          label: "Cloud",
+        },
+      });
+      yield* h.reconnect();
+      const result = yield* Effect.raceFirst(
+        Fiber.join(next),
+        Queue.take(h.requests).pipe(
+          Effect.flatMap(({ command }) => Effect.die(new Error(`Unexpected ${command.type}`))),
+        ),
+      );
+      expect(Exit.isFailure(result) && Cause.squash(result.cause)).toMatchObject({
+        message: "This copy is read-only.",
+      });
+      expect(sent).toBe(false);
+      expect(yield* Queue.size(h.requests)).toBe(0);
+    }),
+);
 
 it.effect.each(["queue", "auto"] as const)(
   "%s releases the next send when the host shows both the queued run and its message",

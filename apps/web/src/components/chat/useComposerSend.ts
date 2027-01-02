@@ -109,6 +109,8 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { readThreadShell } from "../../state/entities";
+import { threadHandoffSendBlockReason } from "./ThreadHandoffBanner";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
@@ -556,6 +558,13 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
 
+    const handoffBlock =
+      activeThread && isServerThread
+        ? threadHandoffSendBlockReason(
+            readThreadShell(scopeThreadRef(environmentId, activeThread.id)),
+            m,
+          )
+        : null;
     const notifyDirectAnnotationAttached = () => {
       if (!directAnnotation) return;
       toastManager.add(
@@ -571,6 +580,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (
       !readCanOperateThreads(environmentId) ||
       !activeThread ||
+      handoffBlock !== null ||
       // Saving a queued edit is fine; steering or restarting with it starts a turn.
       (input.workspaceMissing &&
         (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||

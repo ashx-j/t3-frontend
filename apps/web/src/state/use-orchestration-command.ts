@@ -13,6 +13,7 @@ import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 
+import { settlementHost } from "../boat/threadSends";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "./session";
 import { isForGoneThread, isThreadGone, wakeForCommand } from "./threadWake";
 import { useAtomCommand } from "./use-atom-command";
@@ -36,7 +37,7 @@ export function triageGranted(environmentId: EnvironmentId): boolean {
 
 /** Whether to offer them for this thread. */
 export const threadTriagePermitted = (thread: ScopedThreadRef) =>
-  !isThreadGone(thread) && triageGranted(thread.environmentId);
+  isThreadGone(thread) ? settlementHost(thread) !== null : triageGranted(thread.environmentId);
 
 /** `permitted` runs on every call, like the default operate check it replaces. */
 export function useOrchestrationCommand<W extends { readonly environmentId: EnvironmentId }, A, E>(

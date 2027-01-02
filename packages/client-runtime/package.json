@@ -169,6 +169,7 @@
     "./boat/cloud-draft": "./src/boat/cloudDraft.ts",
     "./boat/local-work": "./src/boat/localWork.ts",
     "./boat/machine-transfer": "./src/boat/machineTransfer.ts",
+    "./boat/startup": "./src/boat/startup.ts",
     "./boat/thread-copies": "./src/boat/threadCopies.ts",
     "./boat/thread-delete": "./src/boat/threadDelete.ts",
     "./boat/copied-threads": "./src/boat/copiedThreads.ts",

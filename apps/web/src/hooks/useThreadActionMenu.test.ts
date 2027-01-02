@@ -71,6 +71,7 @@ vi.mock("../boat/cloudThreadMenu", () => ({
   offersCloud: () => false,
   readCloudThreadMenu: () => null,
 }));
+vi.mock("../boat/threadSends", () => ({ settlementHost: () => null }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,

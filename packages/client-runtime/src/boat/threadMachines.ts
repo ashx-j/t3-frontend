@@ -5,7 +5,14 @@ import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import type { SupervisorConnectionState } from "../connection/model.ts";
 import type { EnvironmentProject } from "../state/models.ts";
+
+export const CLOUD_MACHINE_LABEL = "Cloud";
+
+export function threadMachineGone({ phase, sleep }: SupervisorConnectionState) {
+  return phase !== "connected" && sleep?.power === "gone";
+}
 
 /** Whether the connection leads to the VM of one cloud thread. The saved profile remembers it, so this holds while the VM sleeps. */
 export function isThreadMachine(

@@ -16,6 +16,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { pendingCloudMoveAtom } from "../../state/threads.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
@@ -55,6 +56,8 @@ export function ThreadHandoffSheet() {
     entries.some((entry) => entry.environmentId === environmentId && entry.threadId === threadId),
   );
 
+  const pending = useAtomValue(pendingCloudMoveAtom(environmentId, threadId));
+  const blocked = starting !== null || outboxWaiting || pending;
   const choose = async (target: EnvironmentId, projectId?: ProjectId) => {
     impactHaptic();
     setStarting(target);
@@ -89,7 +92,7 @@ export function ThreadHandoffSheet() {
     { environmentId, threadId },
     picked,
     needsProject,
-    starting !== null || outboxWaiting,
+    blocked,
     chosen?.projectChoices,
   );
 
@@ -125,9 +128,7 @@ export function ThreadHandoffSheet() {
         <GroupedSection>
           {options.map((option) => {
             const disabled =
-              (option.reason !== null && !option.projectSelectionRequired) ||
-              starting !== null ||
-              outboxWaiting;
+              (option.reason !== null && !option.projectSelectionRequired) || blocked;
             const selected = picked === option.environmentId;
             return (
               <Pressable
@@ -173,7 +174,7 @@ export function ThreadHandoffSheet() {
           label={project.clone ? m(msg("Add project and move")) : m(msg("Move"))}
           tone="primary"
           fullWidth
-          disabled={starting !== null || outboxWaiting}
+          disabled={blocked}
           onPress={() => {
             if (project.clone) project.clone();
             else void choose(picked, project.projectId);

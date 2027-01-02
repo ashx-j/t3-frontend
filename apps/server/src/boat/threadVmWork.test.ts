@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   ProjectId,
   ProviderThreadId,
   RunId,
@@ -12,6 +13,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -28,6 +31,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import { encodeThreadVmRecord, THREAD_VM_RECORD_FILE } from "./ThreadVmRecord.ts";
 import { readThreadVmWork, threadVmWork } from "./threadVmWork.ts";
 
 const AT = DateTime.makeUnsafe("2026-12-26T12:00:00.000Z");
@@ -261,6 +265,40 @@ const layerTest = Layer.mergeAll(
   WorktreeSetupTracker.layer,
   ServerConfig.layerTest(process.cwd(), { prefix: "thread-vm-work-" }),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+it.effect("counts cloning as work until the VM switches to waiting for files", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    yield* fs.makeDirectory(stateDir, { recursive: true });
+    const checkout = { repositoryUrl: "https://github.com/me/app", subdirectory: null };
+    for (const project of [
+      { source: "github", checkout },
+      { source: "files", checkout },
+      { source: "files" },
+    ] as const) {
+      yield* fs.writeFileString(
+        path.join(stateDir, THREAD_VM_RECORD_FILE),
+        yield* encodeThreadVmRecord({
+          version: 1,
+          environmentId: EnvironmentId.make("vm"),
+          projectId: ProjectId.make("app"),
+          phase: "cloning",
+          reason: null,
+          workspacePath: null,
+          hosted: true,
+          updatedAt: DateTime.formatIso(AT),
+          ...project,
+        }),
+      );
+      assert.equal(
+        (yield* readThreadVmWork()).state,
+        project.source === "github" ? "working" : "idle",
+      );
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("reads runs, timers, side chats, setups and output", () =>
   Effect.gen(function* () {

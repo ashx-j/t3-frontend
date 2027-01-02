@@ -21,6 +21,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { BearerConnectionProfile, type ConnectionCatalogEntry } from "../connection/catalog.ts";
@@ -32,6 +34,8 @@ import {
 } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
+import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts";
+import { settle, unsettle } from "../state/threadShellUpdates.ts";
 import { thrownErrorMessage } from "../errors/index.ts";
 import { request } from "../rpc/client.ts";
 import { boatProblemText } from "../state/boat.ts";
@@ -54,7 +58,7 @@ import {
   sleepOfCopy,
   withThreadCopy,
 } from "./threadCopies.ts";
-import { isThreadMachine } from "./threadMachines.ts";
+import { CLOUD_MACHINE_LABEL, isThreadMachine } from "./threadMachines.ts";
 
 export interface CloudThreadSend {
   /** The user's machine that keeps the message. */
@@ -68,7 +72,6 @@ interface MessageStart extends Pick<BoatThreadSend, "threadId" | "attachments" |
 
 const isThreadVmError = Schema.is(BoatThreadVmError);
 const NO_SENDS: ReadonlyMap<EnvironmentId, CloudThreadSend> = new Map();
-const LABEL = "Cloud";
 const EMPTY_SNAPSHOT: OrchestrationV2ShellSnapshot = {
   schemaVersion: 1,
   snapshotSequence: 0,
@@ -85,7 +88,11 @@ const placeholders = new Map<EnvironmentId, ConnectionCatalogEntry>();
 function unpairedEntry(environmentId: EnvironmentId): ConnectionCatalogEntry {
   let entry = placeholders.get(environmentId);
   if (entry === undefined) {
-    const base = { environmentId, label: LABEL, connectionId: `unpaired:${environmentId}` };
+    const base = {
+      environmentId,
+      label: CLOUD_MACHINE_LABEL,
+      connectionId: `unpaired:${environmentId}`,
+    };
     entry = {
       target: new BearerConnectionTarget(base),
       profile: Option.some(
@@ -141,6 +148,13 @@ export function createThreadSendAtoms<E>(input: {
   readonly copiesAtom: Atom.Atom<CloudThreadCopies>;
   /** The threads that the user deleted here. A machine that was not connected then still lists them. */
   readonly deletedAtom: Atom.Atom<ReadonlyArray<ThreadId>>;
+  readonly removedAtom: Atom.Atom<ReadonlySet<string>>;
+  readonly settlementsAtom?: Atom.Atom<
+    ReadonlyMap<
+      string,
+      { readonly at: string; readonly settled: boolean; readonly copyId?: string }
+    >
+  >;
   readonly snapshotAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
@@ -159,7 +173,13 @@ export function createThreadSendAtoms<E>(input: {
     for (const hostId of enabledEnvironmentIds(catalog)) {
       if (isThreadMachine(catalog.entries.get(hostId))) continue;
       for (const send of get(input.sendsAtom(hostId))) {
-        if (deleted.includes(send.threadId)) continue;
+        if (
+          deleted.includes(send.threadId) ||
+          get(input.removedAtom).has(
+            scopedThreadKey({ environmentId: send.environmentId, threadId: send.threadId }),
+          )
+        )
+          continue;
         const before = previous.get(send.environmentId);
         next.set(
           send.environmentId,
@@ -179,7 +199,14 @@ export function createThreadSendAtoms<E>(input: {
   const copiesAtom = Atom.make((get): CloudThreadCopies => {
     const copies = get(input.copiesAtom);
     const deleted = get(input.deletedAtom);
-    const kept = [...copies].filter(([, { copy }]) => !deleted.includes(copy.threadId));
+    const removed = get(input.removedAtom);
+    const kept = [...copies].filter(
+      ([, { copy }]) =>
+        !deleted.includes(copy.threadId) &&
+        !removed.has(
+          scopedThreadKey({ environmentId: copy.environmentId, threadId: copy.threadId }),
+        ),
+    );
     return kept.length === copies.size ? copies : new Map(kept);
   }).pipe(Atom.withLabel("boat-listed-copies"));
 
@@ -313,6 +340,8 @@ export function createThreadSendAtoms<E>(input: {
 
   return {
     deletedAtom: input.deletedAtom,
+    removedAtom: input.removedAtom,
+    settlementsAtom: input.settlementsAtom,
     sendsAtom,
     sendAtom,
     copiesAtom,
@@ -342,7 +371,13 @@ export function createThreadPresenceAtoms<R, ER, E>(
     label: "boat-thread-presence",
     staleTimeMs: Number.POSITIVE_INFINITY,
     idleTtlMs: 60_000,
-    execute: ({ threadId }: { readonly threadId: ThreadId; readonly generation: number }) =>
+    execute: ({
+      threadId,
+    }: {
+      readonly threadId: ThreadId;
+      readonly generation: number;
+      readonly removedAt: number | null;
+    }) =>
       request(BOAT_WS_METHODS.readThreadPresence, { threadId }).pipe(
         Effect.map(({ state }) => state),
       ),
@@ -351,9 +386,18 @@ export function createThreadPresenceAtoms<R, ER, E>(
     Atom.make((get) => {
       const shell = AsyncResult.getOrElse(get(shellStateAtom(environmentId)), () => null);
       if (shell === null || shell.generation === 0) return AsyncResult.initial<never, never>(true);
-      // Somebody deleted, archived or settled it just now.
-      if (shell.removedAt.has(threadId)) return AsyncResult.success("here" as const);
-      return get(queryAtom({ environmentId, input: { threadId, generation: shell.generation } }));
+      if (shell.deletedThreadIds?.has(threadId)) return AsyncResult.success("deleted" as const);
+      // A removal can also mean archive or settlement. Recheck even a cached "here" in this session.
+      return get(
+        queryAtom({
+          environmentId,
+          input: {
+            threadId,
+            generation: shell.generation,
+            removedAt: shell.removedAt.get(threadId) ?? null,
+          },
+        }),
+      );
     });
 }
 
@@ -384,19 +428,15 @@ export function createSentThreadAtoms<E>(input: {
 }) {
   const { sends } = input;
 
-  const presenceAtom = Atom.family((environmentId: EnvironmentId) =>
+  const presenceAtom = Atom.family((key: string) =>
     Atom.make((get) => {
-      const send = get(sends.sendAtom(environmentId))?.send;
+      const ref = parseScopedThreadKey(key);
+      if (!ref) return null;
+      const { environmentId, threadId } = ref;
+      if (get(input.shellStatusAtom(environmentId)) !== "live") return null;
       const snapshot = get(input.snapshotAtom(environmentId));
-      if (
-        send?.state.phase !== "sent" ||
-        get(input.shellStatusAtom(environmentId)) !== "live" ||
-        snapshot === null ||
-        snapshot.threads.some(({ id }) => id === send.threadId)
-      ) {
-        return null;
-      }
-      const answer = get(input.presenceAtom(environmentId, send.threadId));
+      if (snapshot === null || snapshot.threads.some(({ id }) => id === threadId)) return null;
+      const answer = get(input.presenceAtom(environmentId, threadId));
       if (answer.waiting) return "waiting";
       return AsyncResult.isSuccess(answer) ? answer.value : null;
     }),
@@ -411,11 +451,13 @@ export function createSentThreadAtoms<E>(input: {
       const entry = get(sends.sendAtom(environmentId));
       if (entry === null) return null;
       const { state, threadId } = entry.send;
+      // The VM creates a shell before it imports the history. Only the starter confirms a move.
+      if (entry.send.original && state.phase !== "sent") return entry;
       const snapshot = get(input.snapshotAtom(environmentId));
       if (snapshot?.threads.some((thread) => thread.id === threadId)) return "arrived";
       const hasArrived = get(input.arrivedAtom).includes(threadId);
       if (state.phase !== "sent") return hasArrived ? "arrived" : entry;
-      const presence = get(presenceAtom(environmentId));
+      const presence = get(presenceAtom(scopedThreadKey({ environmentId, threadId })));
       if (presence === "missing") return "lost";
       if (presence === "deleted") return "arrived";
       if (presence !== "here" && get(input.lostAtom).includes(threadId)) return "lost";
@@ -448,12 +490,25 @@ export function createSentThreadAtoms<E>(input: {
     ),
   );
 
-  /** The threads that somebody deleted on their VMs while the user's machines still have the message. */
-  const deletedOnVmAtom = Atom.make((get) =>
-    [...get(sends.sendsAtom).values()].flatMap(({ send: { environmentId, threadId } }) =>
-      get(presenceAtom(environmentId)) === "deleted" ? [{ environmentId, threadId }] : [],
-    ),
-  );
+  /** Delivered links can outlive the sends that created them. */
+  const confirmedDeletionsAtom = (movedKeys: (get: Atom.AtomContext) => Iterable<string>) =>
+    Atom.make((get) => {
+      const keys = new Set(movedKeys(get));
+      for (const {
+        send: { state, environmentId, threadId },
+      } of get(sends.sendsAtom).values()) {
+        if (state.phase === "sent") keys.add(scopedThreadKey({ environmentId, threadId }));
+      }
+      const hidden = get(sends.deletedAtom);
+      const removed = get(sends.removedAtom);
+      const deleted: ScopedThreadRef[] = [];
+      for (const key of keys) {
+        const ref = parseScopedThreadKey(key);
+        if (!ref || hidden.includes(ref.threadId)) continue;
+        if (removed.has(key) || get(presenceAtom(key)) === "deleted") deleted.push(ref);
+      }
+      return deleted;
+    });
 
   /** Whether the VM has the thread, and this client has neither been connected to it nor a copy. */
   const isFirstConnectionAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -484,6 +539,8 @@ export function createSentThreadAtoms<E>(input: {
   const isListedAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const threadId = get(sends.copyAtom(environmentId))?.copy.threadId;
+      const send = get(sends.sendAtom(environmentId))?.send;
+      if (send?.original && send.threadId === threadId && send.state.phase !== "sent") return false;
       return get(input.snapshotAtom(environmentId))?.threads.some(({ id }) => id === threadId);
     }),
   );
@@ -570,20 +627,59 @@ export function createSentThreadAtoms<E>(input: {
       const counts =
         isAway || (copied?.archivedAt && !snapshot?.threads.some(({ id }) => id === copied.id));
       const thread = (counts ? copied : null) ?? get(threadShellAtom(environmentId));
-      if (!isAway && thread === null) return snapshot;
+      if (
+        !isAway &&
+        thread === null &&
+        !isThreadMachine(get(sends.catalogValueAtom).entries.get(environmentId))
+      )
+        return snapshot;
+      const removed = get(sends.removedAtom);
+      if (!isAway && thread === null && !removed.size) return snapshot;
+      const changes = sends.settlementsAtom && get(sends.settlementsAtom);
+      const power =
+        isAway &&
+        changes?.size &&
+        AsyncResult.getOrElse(
+          get(sends.connectionStateAtom(environmentId)),
+          () => AVAILABLE_CONNECTION_STATE,
+        ).sleep?.power;
+      const keyOf = (threadId: ThreadId) => scopedThreadKey({ environmentId, threadId });
       const threads = [
         ...(snapshot?.threads.filter(({ id }) => id !== thread?.id) ?? []),
         ...(thread === null ? [] : [thread]),
       ].filter(
         // The VM is not there to take a deleted one off its list.
-        ({ id }) => !(isAway && get(sends.deletedAtom).includes(id)),
+        ({ id }) => !(isAway && get(sends.deletedAtom).includes(id)) && !removed.has(keyOf(id)),
       );
       if (snapshot === null && threads.length === 0) return null;
       return {
         ...EMPTY_SNAPSHOT,
         ...snapshot,
         // Where the last visit is absent, the client keeps its own, so reading here marks as read.
-        threads: isAway ? threads.map(({ lastVisitedAt: _, ...shell }) => shell) : threads,
+        threads:
+          isAway || changes?.size
+            ? threads.map((row) => {
+                const { lastVisitedAt: _, ...away } = row;
+                const shell = isAway ? away : row;
+                const change =
+                  changes &&
+                  (power === "gone" ||
+                    power === "asleep" ||
+                    (get(input.lostAtom).includes(shell.id) &&
+                      !snapshot?.threads.some(({ id }) => id === shell.id))) &&
+                  changes.get(keyOf(shell.id));
+                if (!change) return shell;
+                const copy = get(sends.copyAtom(environmentId))?.copy;
+                const live = snapshot?.threads.find(({ id }) => id === shell.id);
+                if (
+                  change.copyId !== copy?.copyId ||
+                  (live && DateTime.toEpochMillis(live.updatedAt) > Date.parse(change.at))
+                )
+                  return shell;
+                const apply = change.settled ? settle : unsettle({ reason: "user" });
+                return apply(shell, DateTime.makeUnsafe(change.at), true);
+              })
+            : threads,
       };
     }).pipe(Atom.withLabel(`boat-sent-threads:${environmentId}`)),
   );
@@ -655,7 +751,7 @@ export function createSentThreadAtoms<E>(input: {
     messageStartAtom,
     arrivedIdsAtom,
     lostIdsAtom,
-    deletedOnVmAtom,
+    confirmedDeletionsAtom,
     snapshotAtom,
     awayThreadAtom,
     canSortWhileAwayAtom,
@@ -669,17 +765,14 @@ export const needsNewVm = ({ reason }: BoatThreadSendFailure) =>
   reason === "vm-failed" || reason === "project-failed" || needsAgentSignIn({ reason });
 
 // A file checkout belongs to the discarded thread id. Other VMs can still have a usable agent.
-export const canReuseVmAfterEdit = ({ source, state }: BoatThreadSend) =>
+export const canReuseVmAfterEdit = ({ source, state, repositoryUrl, transfer }: BoatThreadSend) =>
   source !== "files" &&
+  !(repositoryUrl && transfer) &&
   (state.phase !== "failed" || !needsNewVm(state.failure) || needsAgentSignIn(state.failure));
 
 /** Whether the user can only solve it where Boat has the agents' sign-ins. */
-export const needsAgentSignIn = ({ reason }: Pick<BoatThreadSendFailure, "reason">) =>
+const needsAgentSignIn = ({ reason }: Pick<BoatThreadSendFailure, "reason">) =>
   reason === "agent-unavailable";
-
-/** Whether the user can only solve it on the Cloud page. */
-export const needsCloudSettings = ({ reason }: BoatThreadSendFailure) =>
-  reason === "template-missing" || reason === "template-outdated";
 
 /** Why a VM could not be started, woken or paired with. */
 export function threadVmErrorText(error: unknown, resolve: M = mSource): string {
@@ -702,11 +795,48 @@ export const threadSendFailureTitle = (
 export const needsGitHubAccess = (failure: BoatThreadSendFailure) =>
   failure.reason === "project-failed" && failure.githubAccess === true;
 
-export function matchesSendRepository(project: EnvironmentProject, url: string) {
-  return isCheckoutOf(
-    project.repositoryIdentity,
-    url.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, ""),
+/** A fallback can arrive before a reconnecting window knows its projects or terminal permissions. */
+export function watchFileTransfers(
+  registry: AtomRegistry.AtomRegistry,
+  sends: Atom.Atom<ReadonlyMap<EnvironmentId, CloudThreadSend>>,
+  available: (get: Atom.AtomContext, entry: CloudThreadSend) => boolean,
+  claim: (entry: CloudThreadSend, tryId: string) => void,
+) {
+  const ready = Atom.make((get) => {
+    const eligible = new Map<string, CloudThreadSend>();
+    for (const entry of get(sends).values()) {
+      const { source, repositoryUrl, state, transfer } = entry.send;
+      if (
+        source === "github" &&
+        repositoryUrl &&
+        state.phase === "waiting" &&
+        transfer?.from &&
+        !transfer.started &&
+        transfer.phase === "waiting" &&
+        available(get, entry)
+      )
+        eligible.set(transfer.tryId, entry);
+    }
+    return eligible;
+  });
+  let seen = new Set<string>();
+  return registry.subscribe(
+    ready,
+    (entries) => {
+      for (const [tryId, entry] of entries) {
+        if (!seen.has(tryId)) claim(entry, tryId);
+      }
+      seen = new Set(entries.keys());
+    },
+    { immediate: true },
   );
+}
+
+export const repositoryName = (url: string) =>
+  url.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
+
+export function matchesSendRepository(project: EnvironmentProject, url: string) {
+  return isCheckoutOf(project.repositoryIdentity, repositoryName(url));
 }
 
 export function fileSources(
@@ -736,7 +866,7 @@ export function fileSources(
   return { sources, needsPermission };
 }
 
-export function canRetryFromGitHub({ original, transfer, state }: BoatThreadSend) {
+function canRetryFromGitHub({ original, transfer, state }: BoatThreadSend) {
   if (original || !transfer?.canUseGitHub || state.phase !== "failed") return false;
   const { failure } = state;
   if (needsGitHubAccess(failure)) return false;
@@ -750,128 +880,284 @@ export function canRetryFromGitHub({ original, transfer, state }: BoatThreadSend
 export const lostSnapshot = (failure: BoatThreadSendFailure) =>
   failure.reason === "refused" && failure.transferProblem === "snapshot-lost";
 
-/** What happens to a send until its VM has the thread. `machine` is where its files come from. */
-export function threadSendProgressText(
-  { transfer, state }: BoatThreadSend,
-  machine: string,
-  resolve: M = mSource,
-): string {
-  if (state.phase === "sent") return resolve(msg("Connecting to Cloud"));
-  if (transfer && transfer.phase !== "arrived" && (transfer.from || transfer.bytes > 0)) {
-    return transfer.bytes === 0
-      ? resolve(msg`Preparing files on ${{ machine }}`)
-      : resolve(
-          msg`Sending files from ${{ machine }} · ${{ bytes: transfer.bytes.toLocaleString() }} bytes`,
-        );
-  }
-  return state.phase === "waiting" ? resolve(msg("Starting Cloud")) : resolve(msg("Sending"));
+export interface SendNames {
+  /** The machine that starts the VM. */
+  readonly starter?: string;
+  /** The machine that has the project. */
+  readonly machine?: string;
+  readonly isMove?: boolean;
+  readonly repositoryUrl?: string | undefined;
+  /** What could send the code instead of GitHub. */
+  readonly sources?: "some" | "no-permission" | "none";
 }
 
-/** Short, because it shares one line with the title and the buttons. */
+/** What went wrong and what helps. Names nothing that the caller does not know. */
 export function threadSendFailureText(
   failure: BoatThreadSendFailure,
   resolve: M = mSource,
-  isMove = false,
+  names: SendNames = {},
 ): string {
+  const starter = names.starter ?? resolve(msg("your machine"));
+  const machine = names.machine ?? resolve(msg("your machine"));
+  const isMove = names.isMove === true;
   switch (failure.reason) {
     case "boat":
       switch (failure.problem.reason) {
         case "payment-required":
-          return resolve(msg("Boat has no compute left."));
+          return resolve(msg("Your Boat account has no compute left. Add credit, then try again."));
         case "too-many-running":
-          return resolve(msg("Too many sandboxes are running in Boat."));
+          return resolve(
+            msg(
+              "Your Boat account already runs as many sandboxes as it allows. Stop one, then try again.",
+            ),
+          );
         default:
           return boatProblemText(failure.problem, resolve);
       }
     case "project-not-found":
-      return resolve(msg("This project is no longer on the machine that starts it."));
+      return resolve(
+        msg`This project is no longer on ${{ machine: starter }}. Add it there again, then try again.`,
+      );
     case "project-not-on-github":
-      return resolve(msg("Cloud needs an update."));
+      return resolve(
+        msg`Cloud on ${{ machine: starter }} cannot run a project outside GitHub yet. Update T3 Code there, then the VM template.`,
+      );
     case "template-missing":
-      return resolve(msg("Cloud is not set up."));
+      return resolve(
+        msg`There is no VM template on ${{ machine: starter }}. Create it in Cloud settings, then try again.`,
+      );
     case "template-outdated":
-      return resolve(msg("Cloud needs an update."));
+      return resolve(
+        msg`The VM template on ${{ machine: starter }} is from another version of T3 Code. Update it in Cloud settings, then try again.`,
+      );
     case "vm-failed":
-      return resolve(msg("The cloud machine did not start."));
+      return resolve(msg("The VM did not start."));
     case "timed-out":
-      return resolve(msg("The cloud machine did not answer in time."));
+      return resolve(msg("The VM started, but did not answer in time."));
     case "model-unavailable":
-      return resolve(msg`${{ model: failure.model }} is not available in Cloud`);
+      return isMove
+        ? resolve(
+            msg`${{ model: failure.model }} is not available in Cloud. Cancel the move and choose another model.`,
+          )
+        : resolve(
+            msg`${{ model: failure.model }} is not available in Cloud. Edit the message and choose another model.`,
+          );
     case "agent-unavailable":
       return resolve(
-        msg`${{ agent: failure.agent }} cannot run in Cloud. Check its sign-in in Boat.`,
+        msg`${{ agent: failure.agent }} has no working sign-in on the VM. In Boat, sign in under Agents & Proxying and enable Agents credentials in Environment.`,
       );
     case "no-answer":
       return isMove
-        ? resolve(msg("It may have the thread. Another try does not move it twice."))
-        : resolve(msg("It may have the message. Another try does not send it twice."));
+        ? resolve(msg("The VM may already have the thread. Trying again does not move it twice."))
+        : resolve(msg("The VM may already have the message. Trying again does not send it twice."));
     case "unknown":
-      return resolve(msg("Update T3 Code to see why."));
+      return resolve(
+        msg`This app is too old to show the reason from ${{ machine: starter }}. Update it.`,
+      );
     case "project-failed":
       return failure.githubAccess
-        ? resolve(msg("Boat can’t read this GitHub repository. Give Boat access, then try again."))
+        ? githubAccessText(names.repositoryUrl ?? failure.repositoryUrl, names.sources, resolve)
         : failure.message;
     case "refused":
-      switch (failure.transferProblem) {
-        case undefined:
-          return failure.message;
-        case "update-vm":
-          return resolve(msg("Update the cloud template to move this thread with its files."));
-        case "home":
-        case "root":
-          return resolve(
-            msg("You can’t send a disk root, your home folder or a folder that contains it."),
+      return failure.transferProblem === undefined
+        ? failure.message
+        : transferProblemText(failure, failure.transferProblem, machine, resolve);
+  }
+}
+
+function githubAccessText(
+  url: string | undefined,
+  sources: SendNames["sources"],
+  resolve: M,
+): string {
+  const repository = url ? repositoryName(url) : resolve(msg("this repository"));
+  if (sources === "some") {
+    return resolve(
+      msg`Boat has no access to ${{ repository }}. A machine can send the branch and its history instead. Ignored files and uncommitted changes to .env files stay there.`,
+    );
+  }
+  const reason =
+    sources === "no-permission"
+      ? resolve(
+          msg`Boat has no access to ${{ repository }}. A connected machine has it, but this connection lacks permission to use its terminals.`,
+        )
+      : resolve(
+          msg`Boat has no access to ${{ repository }}, and no connected machine has the project.`,
+        );
+  const access = resolve(
+    msg`To clone it, open Environment in Boat, enable GitHub repositories, choose Connect GitHub and grant access to ${{ repository }}.`,
+  );
+  return `${reason} ${access}`;
+}
+
+export function transferProblemText(
+  { bytes, maxBytes }: { readonly bytes?: number; readonly maxBytes?: number },
+  problem: string,
+  machine: string,
+  resolve: M,
+): string {
+  switch (problem) {
+    case "update-vm":
+      return resolve(
+        msg(
+          "The VM template is too old to take files. Update it in Cloud settings, then try again.",
+        ),
+      );
+    case "home":
+    case "root":
+      return resolve(
+        msg("You can’t send a disk root, your home folder or a folder that contains it."),
+      );
+    case "snapshot-lost":
+      return resolve(
+        msg`The files from ${{ machine }} did not reach the VM. Move the thread again to send a new copy.`,
+      );
+    case "missing-checkout":
+      return resolve(
+        msg`This project is no longer on ${{ machine }}. Add it there again, then try again.`,
+      );
+    case "other-repository":
+      return resolve(
+        msg`The project on ${{ machine }} now belongs to another repository. Restore its GitHub remote, then try again.`,
+      );
+    case "disconnected":
+      return resolve(msg`Reconnect ${{ machine }}, then try again.`);
+    case "permission":
+      return resolve(
+        msg`This connection lacks permission to use terminals on ${{ machine }}, which send the files.`,
+      );
+    case "git-missing":
+    case "git-too-old":
+      return resolve(msg`Install Git 2.31 or newer on ${{ machine }}, then try again.`);
+    case "unavailable":
+      return resolve(
+        msg`T3 Code on ${{ machine }} cannot send files. Update it there, then try again.`,
+      );
+    case "path-too-long":
+      return resolve(
+        msg`The project’s path on ${{ machine }} is longer than 240 characters. Shorten it, then try again.`,
+      );
+    case "too-large":
+      return bytes === undefined || maxBytes === undefined
+        ? resolve(msg("The files do not fit on the VM."))
+        : resolve(
+            msg`The files need ${{ size: formatBytes(bytes) }}, and the VM can take ${{ limit: formatBytes(maxBytes) }}.`,
           );
-        case "snapshot-lost":
-          return resolve(msg("The files for this move did not reach Cloud."));
-        case "disconnected":
-          return resolve(msg("Reconnect the project machine."));
-        case "permission":
-          return resolve(msg("Connect with permission to use terminals."));
-        case "git-missing":
-        case "git-too-old":
-          return resolve(msg("Install Git 2.31 or newer on the project machine."));
-        case "unavailable":
-          return resolve(msg("Terminal transfer is unavailable. Update T3 Code or use GitHub."));
-        case "path-too-long":
-          return resolve(msg("Shorten the Windows project path to 240 characters or fewer."));
-        case "too-large": {
-          if (failure.bytes === undefined || failure.maxBytes === undefined)
-            return resolve(msg("The files are too large for the cloud machine."));
-          return resolve(
-            msg`The files need ${{ bytes: failure.bytes.toLocaleString() }} bytes. The limit is ${{ limit: failure.maxBytes.toLocaleString() }} bytes.`,
-          );
-        }
-        case "conflicts":
-          return resolve(
-            msg(
-              "Your checkout has unresolved conflicts or an unfinished merge. Finish that, then send again.",
-            ),
-          );
-        case "unreadable":
-          return resolve(msg("Git cannot read a file. Check file permissions."));
-        case "invalid-name":
-          return resolve(msg("Git cannot transfer a file name. Rename the file and try again."));
-        case "changing":
-          return resolve(
-            msg("Files kept changing during the transfer. Pause writes and try again."),
-          );
-        case "missing-object":
-        case "partial-clone":
-          return resolve(msg("Git needs missing objects. Use a full clone."));
-        case "no-space":
-          return resolve(msg("Free up disk space on the project machine."));
-        case "base":
-        case "no-commit":
-          return resolve(msg("Check out the branch and commit your work."));
-        case "network":
-        case "timeout":
-          return resolve(msg("The transfer stopped. Check the network connection."));
-        default:
-          return resolve(
-            msg("Git could not transfer the files. Check the repository or use GitHub."),
-          );
-      }
+    case "conflicts":
+      return resolve(
+        msg`The checkout on ${{ machine }} has unresolved conflicts or an unfinished merge. Finish that, then try again.`,
+      );
+    case "unreadable":
+      return resolve(
+        msg`Git cannot read a file of this project on ${{ machine }}. Check the file permissions, then try again.`,
+      );
+    case "invalid-name":
+      return resolve(
+        msg`Git cannot send a file name of this project. Rename the file on ${{ machine }}, then try again.`,
+      );
+    case "changing":
+      return resolve(
+        msg`Files on ${{ machine }} kept changing while Git packed them. Stop what writes to them, then try again.`,
+      );
+    case "missing-object":
+    case "partial-clone":
+      return resolve(
+        msg`The clone on ${{ machine }} lacks a part of the history. Make a full clone, then try again.`,
+      );
+    case "no-space":
+      return resolve(
+        msg`There is too little disk space on ${{ machine }} to pack the files. Free some up, then try again.`,
+      );
+    case "base":
+    case "no-commit":
+      return resolve(
+        msg`There is no commit to start from on ${{ machine }}. Check out the branch and commit your work, then try again.`,
+      );
+    case "network":
+    case "timeout":
+      return resolve(
+        msg`The transfer from ${{ machine }} stopped. Check its network connection, then try again.`,
+      );
+    default:
+      return resolve(
+        msg`Git on ${{ machine }} could not send the files. Check the repository there, then try again.`,
+      );
+  }
+}
+
+export type SendActionKind =
+  | "retry"
+  | "move-again"
+  | "take-back"
+  | "use-github"
+  | "connect-github"
+  | "cloud-settings"
+  | "agent-sign-in"
+  | "billing"
+  | "sandboxes";
+
+/** What the user can do about a failure. The first one solves it. */
+export function sendActions(
+  send: BoatThreadSend,
+  failure: BoatThreadSendFailure,
+  startsOver: boolean,
+): ReadonlyArray<SendActionKind> {
+  const again = startsOver ? "move-again" : "retry";
+  const fix = failureFix(failure);
+  const actions: Array<SendActionKind> = fix ? [fix, again] : [again];
+  if (!startsOver && canRetryFromGitHub(send)) actions.push("use-github");
+  if (fix !== "take-back") actions.push("take-back");
+  return actions;
+}
+
+function failureFix(failure: BoatThreadSendFailure): SendActionKind | null {
+  if (needsGitHubAccess(failure)) return "connect-github";
+  switch (failure.reason) {
+    case "model-unavailable":
+      return "take-back";
+    case "agent-unavailable":
+      return "agent-sign-in";
+    case "template-missing":
+    case "template-outdated":
+    case "project-not-on-github":
+      return "cloud-settings";
+    case "refused":
+      return failure.transferProblem === "update-vm" ? "cloud-settings" : null;
+    case "boat": {
+      const { reason } = failure.problem;
+      if (reason === "payment-required") return "billing";
+      if (reason === "too-many-running") return "sandboxes";
+      return reason.startsWith("key-") ? "cloud-settings" : null;
+    }
+    default:
+      return null;
+  }
+}
+
+export function sendActionLabel(
+  kind: SendActionKind,
+  { isMove, agent }: { readonly isMove: boolean; readonly agent: string | null },
+  resolve: M = mSource,
+): string {
+  switch (kind) {
+    case "retry":
+      return resolve(msg("Try again"));
+    case "move-again":
+      return resolve(msg("Move again"));
+    case "take-back":
+      return isMove ? resolve(msg("Cancel move")) : resolve(msg("Edit message"));
+    case "use-github":
+      return resolve(msg("Use GitHub branch"));
+    case "connect-github":
+      return resolve(msg("Connect GitHub"));
+    case "cloud-settings":
+      return resolve(msg("Open Cloud settings"));
+    case "agent-sign-in":
+      return agent ? resolve(msg`Sign in to ${{ agent }}`) : resolve(msg("Open Boat"));
+    case "billing":
+      return resolve(msg("Open Boat billing"));
+    case "sandboxes":
+      return resolve(msg("Open Boat sandboxes"));
   }
 }
 

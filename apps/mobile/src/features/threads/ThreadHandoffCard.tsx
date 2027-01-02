@@ -5,7 +5,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
-import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadAwaitsAdoption,
+  threadHandoffOpensDirectly,
+} from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -20,6 +23,7 @@ import { useEnvironments } from "../../state/environments";
 import { useConnectLinkedEnvironment } from "../../state/linkedThread";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { pendingCloudMoveAtom } from "../../state/threads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 /** Machines an unasked connect was tried for; a failed one leaves the card's button after that. */
@@ -83,6 +87,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   const openLinkedRead = useOpenLinkedThreadRead();
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const canMove = useCanMoveThreads(thread.environmentId);
+  const pending = useAtomValue(pendingCloudMoveAtom(thread.environmentId, thread.id));
   // Adopting is local to this machine, so it does not need linked environments switched on.
   const canAdopt = useAtomValue(
     threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
@@ -94,8 +99,13 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   const handoff = thread.handoff;
   const moved = handoff?.state === "departed" ? handoff : null;
   const movedId = moved?.handoffId;
-  const connectedThere =
-    moved !== null && presentationById.get(moved.environmentId)?.connection.phase === "connected";
+  const opensDirectly =
+    moved !== null &&
+    threadHandoffOpensDirectly(
+      catalog,
+      moved.environmentId,
+      presentationById.get(moved.environmentId)?.connection.phase === "connected",
+    );
   const connection = useConnectLinkedEnvironment({
     viaEnvironmentId: thread.environmentId,
     environmentId: moved?.environmentId ?? thread.environmentId,
@@ -124,8 +134,8 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a move the server reports takes the screen to the thread it continues as, pairing over the network first
   useEffect(() => {
-    if (movedId !== undefined) follow(connectedThere, screenFocused, turnedOff);
-  }, [movedId, connectedThere, screenFocused, turnedOff]);
+    if (movedId !== undefined) follow(opensDirectly, screenFocused, turnedOff);
+  }, [movedId, opensDirectly, screenFocused, turnedOff]);
   if (handoff === null && threadAwaitsAdoption(thread)) {
     return <AdoptMovedThread thread={thread} canAdopt={canAdopt} />;
   }
@@ -151,7 +161,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
 
   const openThere = () => {
     if (handoff.state !== "departed") return;
-    if (presentationById.get(handoff.environmentId)?.connection.phase === "connected") {
+    if (opensDirectly) {
       openThread({ environmentId: handoff.environmentId, threadId: handoff.threadId });
       return;
     }
@@ -210,7 +220,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
         />
       ) : handoff.state === "failed" ? (
         <View className="flex-row gap-2">
-          {canMove ? (
+          {canMove && !pending ? (
             <Button
               label={gt`Try again`}
               size="compact"

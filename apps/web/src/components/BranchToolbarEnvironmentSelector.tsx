@@ -27,6 +27,7 @@ import {
   SelectSeparator,
   SelectValue,
 } from "./ui/select";
+import { Spinner } from "./ui/spinner";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
 
@@ -138,11 +139,14 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           <>
             {autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
+            {activeEnvironment?.hint ? <p>{activeEnvironment.hint}</p> : null}
           </>
         }
       >
         {autoEnvironmentLabel ? (
           <ScaleIcon className="size-3 shrink-0" aria-hidden="true" />
+        ) : activeEnvironment?.busy ? (
+          <Spinner size="xs" className="shrink-0" aria-hidden="true" />
         ) : (
           <EnvironmentMachineIcon
             kind={activeEnvironment?.machine ?? "server"}

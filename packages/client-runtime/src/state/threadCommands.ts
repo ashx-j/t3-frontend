@@ -21,6 +21,8 @@ import { msg } from "gt-i18n";
 
 import { translatableMessage } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { threadHandoffClosesComposer } from "./peerLinks.ts";
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
 import { type EnvironmentShellState, shellCommandHistoryInvalidated } from "./environmentShells.ts";
 
@@ -114,6 +116,9 @@ export function createThreadEnvironmentAtoms<R, E, WE = never>(
   commandHistoryAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<EnvironmentShellState["commandHistory"]>,
+  threadShellAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<Pick<EnvironmentThreadShell, "handoff"> | null>,
   /** The thread while its machine is away and must not wake for where the user lists the thread. */
   awayThreadAtom?: (thread: ScopedThreadRef) => Atom.Atom<AwayThread | null>,
   /** Wakes a machine that sleeps. An archive and its undo wait for it with the row already changed. */
@@ -141,18 +146,23 @@ export function createThreadEnvironmentAtoms<R, E, WE = never>(
     | ThreadCommandQueue.ThreadCommandQueue
     | SecureRandom.SecureRandom
     | R;
+  type ThreadOperation<Input, A, CE> = (
+    input: Input,
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+  ) => Effect.Effect<A, CE, CommandServices>;
   function threadCommand<Input extends { readonly threadId: ThreadId }, A, CE>(
     name: string,
-    execute: (input: Input) => Effect.Effect<A, CE, CommandServices>,
+    execute: ThreadOperation<Input, A, CE>,
   ): AtomCommand<Target<Input>, A, CE | E | EnvironmentNotRegisteredError>;
   function threadCommand<Input, A, CE>(
     name: string,
-    execute: (input: Input) => Effect.Effect<A, CE, CommandServices>,
+    execute: ThreadOperation<Input, A, CE>,
     threadOf: (input: Input) => ThreadId,
   ): AtomCommand<Target<Input>, A, CE | E | EnvironmentNotRegisteredError>;
   function threadCommand<Input, A, CE>(
     name: string,
-    execute: (input: Input) => Effect.Effect<A, CE, CommandServices>,
+    execute: ThreadOperation<Input, A, CE>,
     threadOf: (input: Input) => ThreadId = (input) => (input as { threadId: ThreadId }).threadId,
   ) {
     return inThreadOrder(
@@ -164,12 +174,17 @@ export function createThreadEnvironmentAtoms<R, E, WE = never>(
     );
   }
 
-  const startTurn = Effect.fn("ThreadCommands.startTurn")(function* (input: StartThreadTurnInput) {
+  const startTurn = Effect.fn("ThreadCommands.startTurn")(function* (
+    input: StartThreadTurnInput,
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+  ) {
+    const ref = { environmentId, threadId: input.threadId };
+    const isReadOnly = () =>
+      threadHandoffClosesComposer(registry.get(threadShellAtom(ref))?.handoff);
     if (input.bootstrap || input.dispatchMode === "restart" || input.dispatchMode === "start")
-      return yield* startThreadTurn(input);
-    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      return yield* startThreadTurn(input, isReadOnly);
     const threads = yield* EnvironmentThreads.EnvironmentThreads;
-    const ref = { environmentId: supervisor.target.environmentId, threadId: input.threadId };
     // The run can arrive before its message. The mobile outbox drops its copy of the text on
     // release, so wait for both.
     const accepted = threads.changes(ref, { onlyIfOpen: true }).pipe(
@@ -204,13 +219,16 @@ export function createThreadEnvironmentAtoms<R, E, WE = never>(
     const sent = yield* Deferred.make<void>();
     // Detached: interrupting the request would cancel the host's work after the commit. Its own
     // timeout, or the environment closing, ends it.
-    const dispatch = yield* startThreadTurn({
-      ...input,
-      onSent: () => {
-        input.onSent?.();
-        Deferred.doneUnsafe(sent, Effect.void);
+    const dispatch = yield* startThreadTurn(
+      {
+        ...input,
+        onSent: () => {
+          input.onSent?.();
+          Deferred.doneUnsafe(sent, Effect.void);
+        },
       },
-    }).pipe(Effect.forkDetach);
+      isReadOnly,
+    ).pipe(Effect.forkDetach);
     return yield* Effect.raceFirst(
       Fiber.join(dispatch),
       Deferred.await(sent).pipe(Effect.andThen(accepted)),

@@ -1,5 +1,6 @@
 import {
   THREAD_VM_MARKER_VARIABLE,
+  THREAD_VM_REQUEST_FILE,
   THREAD_VM_REQUEST_VARIABLE,
 } from "../../apps/server/src/boat/ThreadVmRequest.ts";
 import { CLI_RELEASE_REPOSITORY } from "../../packages/shared/src/cliRelease.ts";
@@ -8,11 +9,13 @@ const RELEASE_FILES = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/dow
 const TAG_FILES = `https://raw.githubusercontent.com/${CLI_RELEASE_REPOSITORY}/*`;
 
 /**
- * Stands in for the T3 service. Like the real one, it starts T3 only on a fork for a thread. A dev
+ * Stands in for the T3 service. Like the real one, it starts T3 only on a VM with a thread. A dev
  * server at `webUrl` serves the web app and brings the Replay provider.
  */
 export const fakeVmBoot = (webUrl?: string) => `#!/bin/bash
-[ -n "$${THREAD_VM_REQUEST_VARIABLE}" ] || exit 0
+until [ -n "$${THREAD_VM_REQUEST_VARIABLE}" ] || [ -s "$HOME/.t3/userdata/${THREAD_VM_REQUEST_FILE}" ]; do
+  sleep 0.2
+done
 set -a; . "$HOME/.t3/service.env"; set +a
 export T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD=0 T3CODE_TELEMETRY_ENABLED=false
 trap 'kill "$server"; wait "$server"; exit 0' TERM INT

@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
-import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadAwaitsAdoption,
+  threadHandoffOpensDirectly,
+} from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -21,6 +24,7 @@ import {
   useCanMoveThreads,
   useConnectLinkedEnvironment,
 } from "../../state/peerLinks.ts";
+import { pendingCloudMoveAtom } from "../../state/threads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -98,6 +102,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const screenFocused = useIsFocused();
   const canMove = useCanMoveThreads(thread.environmentId);
+  const pending = useAtomValue(pendingCloudMoveAtom(thread.environmentId, thread.id));
   const canAdopt = useAtomValue(
     threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
   );
@@ -108,8 +113,13 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
   const handoff = thread.handoff;
   const moved = handoff?.state === "departed" ? handoff : null;
   const movedId = moved?.handoffId;
-  const connectedThere =
-    moved !== null && presentations.get(moved.environmentId)?.connection.phase === "connected";
+  const opensDirectly =
+    moved !== null &&
+    threadHandoffOpensDirectly(
+      catalog,
+      moved.environmentId,
+      presentations.get(moved.environmentId)?.connection.phase === "connected",
+    );
   const connection = useConnectLinkedEnvironment({
     viaEnvironmentId: thread.environmentId,
     environmentId: moved?.environmentId ?? thread.environmentId,
@@ -129,7 +139,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
   useEffect(() => {
     const current = latestRef.current.moved;
     if (movedId === undefined || current === null || !screenFocused || turnedOff) return;
-    if (connectedThere) {
+    if (opensDirectly) {
       latestRef.current.navigation.replace("Thread", {
         environmentId: current.environmentId,
         threadId: current.threadId,
@@ -141,7 +151,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
     if (followTried.has(current.environmentId)) return;
     followTried.add(current.environmentId);
     void latestRef.current.connection.connect();
-  }, [movedId, connectedThere, screenFocused, turnedOff]);
+  }, [movedId, opensDirectly, screenFocused, turnedOff]);
 
   if (handoff === null && threadAwaitsAdoption(thread)) {
     return <AdoptMovedThread thread={thread} canAdopt={canAdopt} />;
@@ -173,7 +183,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
 
   const openThere = () => {
     if (handoff.state !== "departed") return;
-    if (presentations.get(handoff.environmentId)?.connection.phase === "connected") {
+    if (opensDirectly) {
       navigation.push("Thread", {
         environmentId: handoff.environmentId,
         threadId: handoff.threadId,
@@ -243,7 +253,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
         />
       ) : handoff.state === "failed" ? (
         <View layout={{ flexDirection: "row", gap: 8 }}>
-          {canMove ? (
+          {canMove && !pending ? (
             <Button
               label={m(msg("Try again"))}
               compact

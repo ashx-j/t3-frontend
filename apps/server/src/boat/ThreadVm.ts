@@ -5,7 +5,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -15,11 +14,10 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import {
   decodeThreadVmRequest,
   THREAD_VM_MARKER_VARIABLE,
+  THREAD_VM_REQUEST_FILE,
   THREAD_VM_REQUEST_VARIABLE,
   type ThreadVmRequest,
 } from "./ThreadVmRequest.ts";
-
-const STORED_REQUEST_FILE = "boat-thread-vm-request";
 
 export class ThreadVmRequestMissingError extends Schema.TaggedError<ThreadVmRequestMissingError>()(
   "ThreadVmRequestMissingError",
@@ -64,17 +62,17 @@ const readRequestValue = Effect.fn("ThreadVm.readRequestValue")(function* (
 ) {
   const given = environment[THREAD_VM_REQUEST_VARIABLE]?.trim();
   if (given) return given;
+  // A VM keeps its request for good, and one that was a spare has no variable for it.
   const stored = yield* readOptional(storedPath);
-  const fromShell = readLoginShellVariables([THREAD_VM_REQUEST_VARIABLE]).pipe(
+  if (stored) return stored;
+  const fromShell = yield* readLoginShellVariables([THREAD_VM_REQUEST_VARIABLE]).pipe(
     Effect.flatMap((variables) =>
       Effect.fromNullishOr(variables[THREAD_VM_REQUEST_VARIABLE]?.trim() || undefined),
     ),
+    Effect.retry(LOGIN_SHELL_RETRY),
+    Effect.orElseSucceed(() => undefined),
   );
-  const found = yield* (stored ? fromShell : fromShell.pipe(Effect.retry(LOGIN_SHELL_RETRY))).pipe(
-    Effect.option,
-  );
-  const value = Option.getOrElse(found, () => stored);
-  return value ? value : yield* new ThreadVmRequestMissingError();
+  return fromShell ?? (yield* new ThreadVmRequestMissingError());
 });
 
 const claimIdentity = Effect.fn("ThreadVm.claimIdentity")(function* (requested: EnvironmentId) {
@@ -116,7 +114,7 @@ const resolve = Effect.gen(function* () {
   }
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const storedPath = path.join(stateDir, STORED_REQUEST_FILE);
+  const storedPath = path.join(stateDir, THREAD_VM_REQUEST_FILE);
   const value = yield* readRequestValue(environment, storedPath);
   const request = yield* decodeThreadVmRequest(value);
   yield* claimIdentity(request.environmentId);

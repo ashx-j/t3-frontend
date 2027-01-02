@@ -76,6 +76,7 @@ export interface EnvironmentShellState {
   };
   /** Sequences of the thread removals applied since the latest authoritative snapshot. */
   readonly removedAt: ReadonlyMap<ThreadId, number>;
+  readonly deletedThreadIds?: ReadonlySet<ThreadId>;
 }
 
 /** The event sequence an environment's shell has applied through; undefined before its snapshot. */
@@ -566,12 +567,17 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         const appliedSequence = applied.snapshot.snapshotSequence;
         let sequence = next.snapshot.value.snapshotSequence;
         let removedAt: Map<ThreadId, number> | undefined;
+        let deletedThreadIds: Set<ThreadId> | undefined;
         for (const delta of deltas) {
           if (delta.sequence <= sequence || delta.sequence > appliedSequence) continue;
           switch (delta.kind) {
             case "thread.removed":
               removedAt ??= new Map(next.removedAt);
               removedAt.set(delta.threadId, delta.sequence);
+              if (delta.deleted) {
+                deletedThreadIds ??= new Set(next.deletedThreadIds);
+                deletedThreadIds.add(delta.threadId);
+              }
               break;
             case "thread.updated":
               // Replayed catch-up deltas may predate a backward host clock correction.
@@ -604,6 +610,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         next = {
           ...next,
           removedAt: removedAt ?? next.removedAt,
+          ...(deletedThreadIds && { deletedThreadIds }),
           snapshot: Option.some(applied.snapshot),
           status: waiting ? "synchronizing" : "live",
           error: Option.none(),
@@ -727,6 +734,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         error: Option.none(),
         generation,
         removedAt: authoritative ? EMPTY_REMOVALS : next.removedAt,
+        ...(authoritative && next.deletedThreadIds && { deletedThreadIds: new Set<ThreadId>() }),
       };
     }
     flushDeltas();

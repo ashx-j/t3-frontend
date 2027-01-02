@@ -519,7 +519,12 @@ export async function readRefExists<E>(
     VcsListRefsResult,
     E
   >,
-  target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
+  target: {
+    readonly environmentId: EnvironmentId;
+    readonly cwd: string;
+    readonly name: string;
+    readonly localOnly?: boolean;
+  },
 ): Promise<boolean | null> {
   const signal = AbortSignal.timeout(5_000);
   let cursor: number | undefined;
@@ -532,7 +537,9 @@ export async function readRefExists<E>(
         input: {
           cwd: target.cwd,
           query: target.name.slice(0, 256),
-          includeMatchingRemoteRefs: true,
+          ...(target.localOnly
+            ? { refKind: "local" as const }
+            : { includeMatchingRemoteRefs: true }),
           // Only a refresh confirms a ref created outside T3 Code since the last listing.
           refresh: cursor === undefined,
           ...(cursor === undefined ? {} : { cursor }),
@@ -541,7 +548,13 @@ export async function readRefExists<E>(
       { signal, reportFailure: false },
     );
     if (page._tag !== "Success") return null;
-    if (page.value.refs.some((ref) => ref.name === target.name)) return true;
+    if (target.localOnly && !page.value.isRepo) return null;
+    if (
+      page.value.refs.some(
+        (ref) => ref.name === target.name && (!target.localOnly || !ref.isRemote),
+      )
+    )
+      return true;
     cursor = page.value.nextCursor ?? undefined;
   } while (cursor !== undefined);
   return false;

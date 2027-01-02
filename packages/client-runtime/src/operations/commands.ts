@@ -1,5 +1,5 @@
 import { mSource, msg, type M } from "gt-i18n";
-import { translatableMessage } from "../errors/translatable.ts";
+import { translatableMessage, withI18nMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
@@ -22,6 +22,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
+  OrchestrationV2DispatchCommandError,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
@@ -1039,6 +1040,7 @@ const canMachineSleep = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
 
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
+  isReadOnly?: () => boolean,
 ) {
   if (input.waitForSession) yield* awaitSession();
   const commandId = yield* allocateCommandId(input);
@@ -1053,7 +1055,20 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     attachments,
   );
   const resend = input.resendAfterSocketLoss ?? true;
-  if (!(yield* canMachineSleep)) input.onSent?.();
+  const canSleep = yield* canMachineSleep;
+  // A move can close the composer while this send waits for a session or uploads.
+  if (!input.bootstrap?.createThread && isReadOnly?.()) {
+    const reason = msg("This copy is read-only.");
+    return yield* withI18nMessage(
+      new OrchestrationV2DispatchCommandError({
+        commandId,
+        commandType: "message.dispatch",
+        message: mSource(reason),
+      }),
+      reason,
+    );
+  }
+  if (!canSleep) input.onSent?.();
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;

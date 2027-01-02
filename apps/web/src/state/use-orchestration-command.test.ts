@@ -19,6 +19,7 @@ vi.mock("gt-react", async (importOriginal) => {
   return { ...gt, useMessages: () => gt.mSource };
 });
 vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
+vi.mock("../boat/threadSends", () => ({ settlementHost: () => null }));
 vi.mock("./session", () => ({ readEnvironmentScope: state.readScope }));
 vi.mock("./threadWake", () => ({ isForGoneThread: () => false, wakeForCommand: () => null }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: () => state.run }));

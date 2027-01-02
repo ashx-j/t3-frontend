@@ -4,6 +4,9 @@ import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@t3tools/client-runtime/state/connections";
+import { createThreadMoveAtoms } from "@t3tools/client-runtime/boat/thread-move";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { createCopiedThreadAtoms } from "@t3tools/client-runtime/boat/copied-threads";
 import {
   createSentThreadAtoms,
@@ -14,6 +17,10 @@ import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/pe
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
+  createMoveCloudAtom,
+  createMoveSnapshots,
+  cacheMoves,
+  selectThreadShell,
   createEnvironmentThreadStateAtoms,
   startIdleThreadPageSaver,
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -34,13 +41,20 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
-import { arrivedThreadsAtom, lostThreadsAtom, threadSends } from "../boat/threadSends";
+import {
+  arrivedThreadsAtom,
+  isThreadGoneAtom,
+  lostThreadsAtom,
+  threadSends,
+} from "../boat/threadSends";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { boatEnvironment } from "./boat";
 import { awaitSleepingMachine } from "./machineSleep";
 import { serverEnvironment } from "./server";
+import { environmentSession, sessionHasScope } from "./session";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
 
@@ -65,6 +79,7 @@ const threadCommands = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   sentThreads.snapshotAtom,
   environmentShell.commandHistoryAtom,
+  (ref) => environmentThreadShells.threadShellAtom(ref),
   sentThreads.awayThreadAtom,
   (environmentId) =>
     Effect.flatMap(
@@ -119,14 +134,47 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
   },
 };
 
+export const threadMoves = createThreadMoveAtoms({
+  catalogValueAtom: threadSends.catalogValueAtom,
+  cloudAtom: createMoveCloudAtom(
+    connectionAtomRuntime,
+    serverEnvironment.configValueAtom,
+    boatEnvironment.cloud,
+  ),
+  cacheMoves: cacheMoves(connectionAtomRuntime),
+  connectedAtom: Atom.family((id: EnvironmentId) =>
+    Atom.make((get) => get(environmentPresentations.connectionPhaseAtom(id)) === "connected"),
+  ),
+  deletedAtom: threadSends.deletedAtom,
+  removedAtom: threadSends.removedAtom,
+  settleableAtom: Atom.family((ref: ScopedThreadRef) =>
+    Atom.make((get) =>
+      get(environmentPresentations.connectionPhaseAtom(ref.environmentId)) === "connected" &&
+      sessionHasScope(
+        get(environmentSession.sessionStateAtom(ref.environmentId)),
+        AuthOrchestrationOperateScope,
+      )
+        ? selectThreadShell(get(threadEnvironment.snapshotAtom(ref.environmentId)), ref)
+        : null,
+    ),
+  ),
+});
+
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: threadSends.catalogValueAtom,
   connectionPhaseAtom: sentThreads.withoutStartingVms(environmentPresentations.connectionPhaseAtom),
-  snapshotAtom: threadEnvironment.snapshotAtom,
+  snapshotAtom: createMoveSnapshots(connectionAtomRuntime, {
+    catalogValueAtom: threadSends.catalogValueAtom,
+    snapshotAtom: threadEnvironment.snapshotAtom,
+    moves: threadMoves,
+    goneAtom: isThreadGoneAtom,
+    hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  }),
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  groupOriginsAtom: threadMoves.originalsAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

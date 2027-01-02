@@ -59,7 +59,7 @@ import {
   releasePersistedAttachmentUpload,
   verifyStashedAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { forgetVoiceRecording, readVoiceRecording } from "../../lib/voiceRecordingStore";
+import { forgetVoiceRecording, readDraftFile } from "../../lib/voiceRecordingStore";
 import { remainingComposerAttachmentSlots } from "./composerThreadImport";
 import { composerImageDedupKey } from "./composerAttachmentFiles";
 import {
@@ -307,12 +307,12 @@ export function useComposerStash(input: {
     const missingFiles = filesToVerify.filter(
       (_, index) => verifications[index]?.status === "missing",
     );
-    // A voice recording outlives its pending upload; it restores as bytes that upload again.
-    const recoveredRecordings = await Promise.all(missingFiles.map(readVoiceRecording));
+    // A saved file can outlive its upload.
+    const recoveredBytes = await Promise.all(missingFiles.map(readDraftFile));
     const recoveredFiles = new Map(
       missingFiles.flatMap((file, index) => {
-        const recording = recoveredRecordings[index];
-        return recording ? [[file.attachmentId, recording] as const] : [];
+        const bytes = recoveredBytes[index];
+        return bytes ? [[file.attachmentId, bytes] as const] : [];
       }),
     );
     const expiredAttachmentIds = new Set(
@@ -494,9 +494,9 @@ export function useComposerStash(input: {
             .flatMap((draft) => draft.files)
             .map((file) => file.uploadedAttachmentId),
           // Other tabs' drafts reach this tab only through storage.
-          ...[...readStoredComposerDrafts(), ...usePromptStashStore.getState().entries]
-            .flatMap((saved) => saved.files ?? [])
-            .map((file) => file.attachmentId),
+          ...[...readStoredComposerDrafts(), ...usePromptStashStore.getState().entries].flatMap(
+            (saved) => saved.files?.map((file) => file.attachmentId) ?? [],
+          ),
         ]);
         for (const upload of unrestoredUploads) {
           if (usedUploadIds.has(upload.attachmentId)) continue;
@@ -635,7 +635,7 @@ export function useComposerStash(input: {
     }
     if (durable && removed) {
       for (const file of removed.files ?? []) {
-        forgetVoiceRecording(file.name);
+        forgetVoiceRecording(file.name, file.id);
         releasePersistedAttachmentUpload({
           id: file.id,
           environmentId: file.environmentId,

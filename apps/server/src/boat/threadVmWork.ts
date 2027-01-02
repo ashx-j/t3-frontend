@@ -193,7 +193,9 @@ export const readThreadVmWork = Effect.fn("ThreadVmWork.read")(function* () {
     .readFileString(path.join(stateDir, THREAD_VM_RECORD_FILE))
     .pipe(
       Effect.flatMap(decodeThreadVmRecord),
-      Effect.map(({ phase }) => phase === "hosting" || phase === "cloning"),
+      Effect.map(
+        ({ phase, source }) => phase === "hosting" || (phase === "cloning" && source !== "files"),
+      ),
       Effect.orElseSucceed(() => false),
     );
 

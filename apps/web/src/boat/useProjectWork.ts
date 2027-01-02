@@ -1,7 +1,7 @@
 import type { CloudDraft } from "@t3tools/client-runtime/boat/cloud-draft";
 import {
   githubRemote,
-  projectBase,
+  projectRefQuery,
   projectLocalWork,
 } from "@t3tools/client-runtime/boat/local-work";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
@@ -21,7 +21,7 @@ export function useProjectWork(cloud: CloudDraft | null, baseRef: string | null)
   const isDenied = useEnvironmentScopeDenied(environmentId, AuthFilesystemReadScope);
   const cwd = project?.workspaceRoot;
   const remoteName = githubRemote(project?.repositoryIdentity);
-  const branch = projectBase(baseRef, remoteName);
+  const query = projectRefQuery(baseRef, remoteName);
   const canRead =
     (cloud?.project?.source === "github" || cloud?.project?.source === "files") &&
     cloud.starterId !== environmentId &&
@@ -33,23 +33,29 @@ export function useProjectWork(cloud: CloudDraft | null, baseRef: string | null)
     canRead
       ? vcsEnvironment.listRefs({
           environmentId,
-          input: { cwd, includeMatchingRemoteRefs: true, ...(branch && { query: branch }) },
+          input: { cwd, includeMatchingRemoteRefs: true, ...(query && { query }) },
         })
       : null,
   );
   const status = useEnvironmentQuery(canRead ? projectStatus(environmentId, cwd) : null);
+  const files = cloud?.project?.source === "files";
+  const canPreview = refs.isSuccess || files || cloud?.localWork !== "none";
   return {
     status,
     cwd: canRead ? cwd : null,
-    branch,
     remoteName,
-    work: projectLocalWork(
-      status.data,
-      baseRef,
-      cwd ?? "",
-      refs.data,
-      remoteName,
-      cloud?.project?.source === "files",
-    ),
+    /** Whether the branches that tell what GitHub has are still on their way. */
+    isListing: canRead && refs.isPending && !refs.isSuccess,
+    work:
+      !status.isSuccess || !canPreview
+        ? null
+        : projectLocalWork(
+            status.data,
+            baseRef,
+            cwd ?? "",
+            refs.isSuccess ? refs.data : null,
+            remoteName,
+            files,
+          ),
   };
 }

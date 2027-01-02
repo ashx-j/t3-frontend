@@ -73,7 +73,7 @@ function PendingHandoffRequest(props: {
   const gt = useGT();
   const m = useMessages();
   const { item } = props;
-  const canMove = useCanMoveThreads(props.environmentId);
+  const canMove = useCanMoveThreads(props.environmentId, item.threadId);
   const canAnswer = useAtomValue(
     threadHandoffEnvironment.cancel.permissionAtom(props.environmentId),
   );
