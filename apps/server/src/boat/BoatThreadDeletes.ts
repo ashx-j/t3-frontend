@@ -84,6 +84,7 @@ const make = Effect.gen(function* () {
     ) {
       const { environmentId } = input;
       const isLinked = yield* isLinkToVm(environmentId);
+      const origin = yield* copies.deletionOrigin(environmentId);
       let result: BoatDeleteThreadResult = { vm: "kept", keptBecause: null };
       yield* sends.end(
         input,
@@ -92,7 +93,7 @@ const make = Effect.gen(function* () {
           result = yield* removeVm;
         }),
       );
-      yield* copies.forget(input, { isVmDeleted: result.vm !== "kept" });
+      yield* copies.forget(input, { isVmDeleted: result.vm !== "kept", ...(origin && { origin }) });
       if (isLinked) {
         // It also asks the VM to end the session, which can take a while and mostly fails.
         yield* links.unlink(environmentId).pipe(Effect.ignore({ log: true }), Effect.forkIn(scope));

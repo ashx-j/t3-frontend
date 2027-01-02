@@ -13,16 +13,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readThreadShell } from "../state/entities";
 import { cancelMove, isCancellingAtom } from "./cloudMoveActions";
 import { isTakingBackAtom, takeBack } from "./takeBack";
-import { isOnThreadVm, isThreadGone, readUnsentSend } from "./threadSends";
+import { settlementHost, isOnThreadVm, isThreadGone, readUnsentSend } from "./threadSends";
 
 export { canContinueElsewhere, offersCloud } from "./cloudMoveActions";
 export { deletesVm } from "./deleteCloudThread";
 
-type CloudMenuId = "take-back" | "mark-unread" | "delete";
+type CloudMenuId = "settle" | "unsettle" | "take-back" | "mark-unread" | "delete";
 
 type Actions = Pick<
   ReturnType<typeof useThreadActions>,
-  "confirmAndDeleteThread" | "markThreadUnread"
+  "confirmAndDeleteThread" | "markThreadUnread" | "settleThread" | "unsettleThread"
 >;
 
 const deleteItem = (m: M): ContextMenuItem<CloudMenuId> => ({
@@ -68,6 +68,7 @@ export function readCloudThreadMenu(
         {
           id: "take-back",
           label: isMove ? m(msg("Cancel move")) : m(msg("Edit message")),
+          icon: "undo-2",
           disabled: isTakingBack,
         },
         ...(isOnThreadVm(environmentId) ? [{ ...deleteItem(m), disabled: isTakingBack }] : []),
@@ -85,12 +86,36 @@ export function readCloudThreadMenu(
     thread !== null && thread.lastVisitedAt === undefined && thread.latestRun?.completedAt != null;
   return {
     items: [
+      ...(settlementHost(threadRef)
+        ? [
+            thread?.settledOverride === "settled"
+              ? { id: "unsettle" as const, label: m(msg("Un-settle thread")), icon: "undo-2" }
+              : { id: "settle" as const, label: m(msg("Settle thread")), icon: "circle-check" },
+          ]
+        : []),
       ...(canMarkUnread
         ? [{ id: "mark-unread" as const, label: m(msg("Mark unread")), icon: "mail-open" }]
         : []),
       deleteItem(m),
     ],
     run: async (action) => {
+      if (action === "settle" || action === "unsettle") {
+        const result = await (action === "settle"
+          ? actions.settleThread(threadRef)
+          : actions.unsettleThread(threadRef));
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title:
+                action === "settle"
+                  ? m(msg("Failed to settle thread"))
+                  : m(msg("Failed to un-settle thread")),
+            }),
+          );
+        }
+        return;
+      }
       if (action === "mark-unread") return actions.markThreadUnread(threadRef);
       await deleteThread(threadRef, m, actions);
     },

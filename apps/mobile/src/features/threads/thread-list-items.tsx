@@ -23,7 +23,11 @@ import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
+import {
+  pendingCloudMoveAtom,
+  staleThreadRowEnvironmentIdsAtom,
+  threadEnvironment,
+} from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -1732,7 +1736,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
-  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const pendingMove = useAtomValue(pendingCloudMoveAtom(thread.environmentId, thread.id));
+  const canContinueElsewhere =
+    props.canMoveThreads && !pendingMove && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&

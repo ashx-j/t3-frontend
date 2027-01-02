@@ -428,13 +428,17 @@ it.effect("the script leaves a clean start to GitHub, but only if GitHub's branc
       base: string | null,
       canUseGitHub = true,
       cwd = mine,
+      remoteName = "origin",
     ) {
       const action = { mode: "send", url: "https://vm.example", token: "t", base } as const;
       const { code, stderr } = yield* runner.run({
         command: "git",
         args: ["-C", cwd, "t3b"],
         env: {
-          ...transferEnvironment({ ...action, includeUncommitted: true, canUseGitHub }, false),
+          ...transferEnvironment(
+            { ...action, includeUncommitted: true, canUseGitHub, remoteName },
+            false,
+          ),
           HOME: home,
           T3B_URL: vm,
         },
@@ -505,6 +509,25 @@ it.effect("the script leaves a clean start to GitHub, but only if GitHub's branc
     assert.equal(parsed.arrived?.subdirectory, "in");
     assert.deepEqual(parsed.work.leftBehind.lfsPaths, ["asset"]);
 
+    yield* git(mine, "remote", "rename", "origin", "upstream");
+    yield* git(mine, "update-ref", "refs/remotes/upstream/release", "HEAD");
+    assert.match(yield* answer("release", true, mine, "upstream"), /^nothing\nbranch=release\n/);
+    yield* git(mine, "update-ref", "refs/remotes/upstream/upstream/release", "HEAD~1");
+    yield* git(mine, "switch", "--quiet", "--create", "release");
+    yield* write(mine, { edited: "release edit" });
+    assert.equal(yield* answer("release", true, mine, "upstream"), "done");
+    assert.equal(yield* git(vm, "show", "refs/t3b/head:edited"), "release edit");
+    assert.include(yield* git(vm, "cat-file", "-p", "refs/t3b/report"), "branch=release");
+    yield* git(mine, "switch", "--quiet", "--create", "upstream/release");
+    yield* commit(mine, { onlyHere: "committed" });
+    yield* write(mine, { edited: "changed" });
+    assert.equal(yield* answer("upstream/release", true, mine, "upstream"), "done");
+    assert.equal(
+      yield* git(vm, "rev-parse", "refs/t3b/start"),
+      yield* git(mine, "rev-parse", "HEAD"),
+    );
+    assert.equal(yield* git(vm, "show", "refs/t3b/head:edited"), "changed");
+    assert.include(yield* git(vm, "cat-file", "-p", "refs/t3b/report"), "branch=upstream/release");
     const folder = home + "/project";
     const rules = "*.log\napp/dev.local\n";
     yield* write(folder, {
@@ -724,4 +747,128 @@ it.effect("refuses a disk root, home and its parent before listing any files", (
       assert.include(result.stderr, "T3B:refused:" + reason + "!");
     }
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("completes the saved bundle or just the fetched branch after a GitHub refusal", () =>
+  Effect.gen(function* () {
+    const { mine, git, commit, write, pack } = yield* makeTravel;
+    const { completeSnapshot } = yield* LocalWork.LocalWork;
+    const fetched = yield* git(mine, "rev-parse", "origin/main");
+    yield* commit(mine, { committed: "selected" });
+    yield* write(mine, { edited: "saved", ".env": "private", ".env.local": "private" });
+    const saved = yield* pack("main");
+    const commits = yield* pack("main", false);
+    yield* commit(mine, { edited: "later" });
+    const project = {
+      projectId: PROJECT,
+      repositoryUrl: "https://github.com/me/app",
+      subdirectory: null,
+      baseRef: "main",
+    };
+    for (const packed of [saved, commits]) {
+      const { push } = yield* completeSnapshot({ ...project, ...packed });
+      assert.equal(yield* git(push.repository, "rev-parse", "refs/t3b/start"), saved.start?.commit);
+      assert.equal(yield* git(push.repository, "show", push.head + ":committed"), "selected");
+      assert.equal(
+        yield* git(push.repository, "show", push.head + ":edited"),
+        packed === saved ? "saved" : "1",
+      );
+      assert.notInclude(
+        yield* git(push.repository, "ls-tree", "-r", "--name-only", push.head),
+        ".env",
+      );
+      assert.equal(yield* git(push.repository, "remote"), "");
+    }
+    const clean = { ...project, start: null, branch: null, bundlePath: "" };
+    assert.deepEqual(saved.checkout, {
+      repositoryUrl: "https://github.com/Me/App",
+      subdirectory: null,
+    });
+    assert.equal(
+      (yield* Effect.flip(completeSnapshot({ ...clean, subdirectory: "other" }))).failure.reason,
+      "invalid-workspace",
+    );
+    assert.equal((yield* completeSnapshot(clean)).push.head, fetched);
+    assert.equal((yield* completeSnapshot({ ...clean, baseRef: null })).push.head, fetched);
+    const missing = yield* Effect.flip(completeSnapshot({ ...clean, baseRef: "missing" }));
+    assert.include(missing.failure, { transferProblem: "github-base" });
+    yield* git(mine, "remote", "set-url", "origin", "git@github.com:other/app.git");
+    assert.equal((yield* Effect.flip(completeSnapshot(clean))).failure.reason, "invalid-workspace");
+    yield* (yield* FileSystem.FileSystem).remove(mine, { recursive: true });
+    assert.equal((yield* Effect.flip(completeSnapshot(clean))).failure.reason, "project-not-found");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "packs a prefixed unborn HEAD before considering the fetched branch or a local namesake",
+  () =>
+    Effect.gen(function* () {
+      const { git, mine, pack, write } = yield* makeTravel;
+      const service = yield* LocalWork.LocalWork;
+      const baseRef = "origin/initial";
+      yield* git(mine, "branch", "initial", "HEAD");
+      yield* git(mine, "update-ref", "refs/remotes/origin/initial", "HEAD");
+      yield* git(mine, "switch", "--quiet", "--orphan", baseRef);
+      yield* write(mine, { first: "first files", ".env": "private" });
+      assert.isTrue((yield* service.read({ projectId: PROJECT, baseRef })).unborn);
+      const packed = yield* pack(baseRef);
+      assert.isTrue(packed.sent.unborn);
+      assert.equal(packed.branch, baseRef);
+      assert.equal(
+        yield* git(packed.push!.repository, "ls-tree", "--name-only", "refs/t3b/head"),
+        "first",
+      );
+      assert.include((yield* Effect.flip(pack(baseRef, false))).failure, {
+        transferProblem: "no-commit",
+      });
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "uses the selected remote branch and preserves a literal worktree branch on fallback",
+  () =>
+    Effect.gen(function* () {
+      const { git, mine, home, commit, pack, write } = yield* makeTravel;
+      const { completeSnapshot, read } = yield* LocalWork.LocalWork;
+      yield* git(mine, "remote", "rename", "origin", "upstream");
+      const release = yield* git(mine, "rev-parse", "HEAD");
+      yield* git(mine, "update-ref", "refs/remotes/upstream/release", release);
+      const baseRef = "upstream/release";
+      const clean = {
+        projectId: PROJECT,
+        repositoryUrl: "https://github.com/me/app",
+        subdirectory: null,
+        baseRef,
+        start: null,
+        branch: null,
+        bundlePath: "",
+      };
+      const remote = yield* pack(baseRef);
+      assert.equal(remote.branch, "release");
+      for (const input of [clean, { ...clean, ...remote }]) {
+        const result = yield* completeSnapshot(input);
+        assert.equal(result.branch, "release");
+        assert.equal(result.push.head, release);
+      }
+      yield* git(mine, "switch", "--quiet", "--create", "release");
+      yield* write(mine, { edited: "release edit" });
+      yield* git(mine, "update-ref", "refs/remotes/upstream/upstream/release", "HEAD");
+      assert.equal((yield* read({ projectId: PROJECT, baseRef })).selectedBranch, "release");
+      const dirty = yield* pack(baseRef);
+      assert.equal(dirty.branch, "release");
+      assert.isTrue(dirty.start?.hasUncommitted);
+      assert.isFalse((yield* pack(baseRef, false)).start?.hasUncommitted ?? false);
+      yield* commit(mine, { feature: "worktree" });
+      const literal = yield* git(mine, "rev-parse", "HEAD");
+      yield* git(mine, "worktree", "add", "--quiet", "-b", baseRef, home + "/release", "HEAD");
+      yield* git(mine, "update-ref", "refs/remotes/upstream/upstream/release", literal);
+      assert.equal((yield* read({ projectId: PROJECT, baseRef })).selectedBranch, baseRef);
+      const local = yield* pack(baseRef);
+      assert.equal(local.branch, baseRef);
+      for (const input of [clean, { ...clean, ...local }]) {
+        const result = yield* completeSnapshot(input);
+        assert.equal(result.branch, baseRef);
+        assert.equal(result.push.head, literal);
+      }
+    }).pipe(Effect.provide(layerTest)),
 );

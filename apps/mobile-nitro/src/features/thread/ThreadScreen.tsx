@@ -597,7 +597,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const promptSuggestion = usePromptSuggestion(environmentId, shell, projection?.runs ?? []);
   const isProviderSubagent = shell !== null && isProviderNativeSubagentThread(shell.source);
   const handoffClosesComposer = shell !== null && threadHandoffClosesComposer(shell.handoff);
-  const canMoveThreads = useCanMoveThreads(environmentId);
+  const canMoveThreads = useCanMoveThreads(environmentId, threadId);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(environmentId) &&
     shell !== null &&

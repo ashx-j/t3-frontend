@@ -11,6 +11,7 @@ import {
   workLossText,
 } from "@t3tools/client-runtime/boat/thread-delete";
 import {
+  countsWholeFolder,
   folderHistoryText,
   hasAllWork,
   ignoredFilesText,
@@ -36,6 +37,7 @@ import { boatEnvironment } from "../state/boat";
 import { environmentSnapshotAtom } from "../state/shell";
 import { sentThreads } from "../state/threads";
 import { waitForAtomValue } from "../state/waitForAtomValue";
+import { RecoveryDetails } from "./SavedWork";
 import { BranchButton, useBranch, useShownWork, useSource, useWorkSource } from "./ThreadWorkLine";
 import {
   arrivedThreadsAtom,
@@ -98,7 +100,12 @@ const lossesAtom = Atom.family((threadKey: string) => {
     // The VM itself counts its archived ones. Their rows here can be from before a delete.
     const listed = others.filter(({ archivedAt }) => archivedAt === null).length;
     const ofVm = (answer: Parameters<typeof lossesOfVm>[0]) =>
-      lossesOfVm(answer, listed, isLost ? readCopy() : null);
+      lossesOfVm(
+        answer,
+        listed,
+        isLost ? readCopy() : null,
+        copy?.threadId === threadId ? copy : null,
+      );
     const answer = get(boatEnvironment.threadLosses({ environmentId, input: { threadId } }));
     if (!AsyncResult.isInitial(answer) && !answer.waiting) {
       return ofVm(AsyncResult.getOrElse(answer, () => null));
@@ -179,14 +186,26 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
         : losses,
     m,
   );
-  const showBranch = amount !== null || savedIn !== null || offered !== null;
+  const saved =
+    copy?.threadId === threadRef.threadId &&
+    (copy.work.savedAt ||
+      copy.previousWork ||
+      copy.previousConversation ||
+      copy.work.state !== "none")
+      ? copy
+      : null;
+  const showBranch = saved !== null || amount !== null || savedIn !== null || offered !== null;
   if (!showBranch && others.length === 0 && !isUncertain && !ignored && !history) return null;
   const heading = (
     <h3 className="font-medium text-muted-foreground text-xs">
-      {paths !== null ||
-      shown?.source === "empty" ||
-      copy?.source === "empty" ||
-      shown?.source === "files" ? (
+      {saved?.work.savedAt || saved?.previousWork ? (
+        gt`Deleting this thread also deletes its saved work.`
+      ) : countsWholeFolder(shown?.source, work) ? (
+        gt`On the cloud machine`
+      ) : paths !== null ||
+        shown?.source === "empty" ||
+        copy?.source === "empty" ||
+        shown?.source === "files" ? (
         gt`Only on the cloud machine`
       ) : isGone && amount !== null ? (
         <T>Not on GitHub</T>
@@ -197,7 +216,10 @@ export function ThreadLosses({ threadRef }: { readonly threadRef: ScopedThreadRe
   );
   return (
     <section className="flex flex-col gap-1.5 text-sm">
-      {(showBranch || (ignored && others.length === 0)) && savedIn === null ? heading : null}
+      {saved || ((showBranch || (ignored && others.length === 0)) && savedIn === null)
+        ? heading
+        : null}
+      {saved ? <RecoveryDetails copy={saved} /> : null}
       {showBranch ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 wrap-anywhere">

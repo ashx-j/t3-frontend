@@ -12,7 +12,11 @@ import * as Atom from "effect/reactivity/Atom";
 import { getMessages } from "gt-react";
 
 import { type DraftSessionState, useComposerDraftStore } from "../composerDraftStore";
-import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import {
+  getLocalStorageItem,
+  removeLocalStorageItem,
+  setLocalStorageItem,
+} from "../hooks/useLocalStorage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { boatEnvironment, servesBoat } from "../state/boat";
 import { environmentPresentations } from "../state/presentation";
@@ -25,6 +29,7 @@ import { packingOfHostAtom, threadSends } from "./threadSends";
 const ENDING_KEY = "t3code:cloud-vms-ending:v1";
 const ENDED_KEY = "t3code:cloud-vms-ended:v1";
 const ENDED_LIMIT = 500;
+const MOVE_KEY = "t3code:cloud-move-preparation:";
 
 /** A VM that no message is for. Saved, because its machine or Boat can be out of reach. */
 const EndingVm = Schema.Struct({
@@ -69,10 +74,16 @@ function setEnding(entries: ReadonlyArray<EndingVm>) {
   appAtomRegistry.set(endingVmsAtom, entries);
 }
 
-const forgetEnding = (vmId: EnvironmentId) =>
+function forgetEnding(vmId: EnvironmentId) {
   setEnding(
     appAtomRegistry.get(endingVmsAtom).filter(({ environmentId }) => environmentId !== vmId),
   );
+  try {
+    removeLocalStorageItem(MOVE_KEY + vmId);
+  } catch {
+    // Cleanup is idempotent if another window recovers the reservation.
+  }
+}
 
 function setHeld(vmId: EnvironmentId, isHeld: boolean) {
   const held = new Set(appAtomRegistry.get(heldVmsAtom));
@@ -103,8 +114,71 @@ export function endVm(entry: EndingVm) {
   const { environmentId } = entry;
   const ended = readSaved(ENDED_KEY, VmIds).filter((id) => id !== environmentId);
   save(ENDED_KEY, [...ended.slice(1 - ENDED_LIMIT), environmentId], VmIds);
-  forgetEnding(environmentId);
-  setEnding([...appAtomRegistry.get(endingVmsAtom), entry]);
+  const others = appAtomRegistry
+    .get(endingVmsAtom)
+    .filter((vm) => vm.environmentId !== environmentId);
+  setEnding([...others, entry]);
+}
+
+// A reload releases the Web Lock even when React never unmounts the move dialog.
+export function holdMoveVm(entry: EndingVm, start: () => void) {
+  const key = MOVE_KEY + entry.environmentId;
+  const held = Promise.withResolvers<boolean>();
+  let finished = false;
+  let started = false;
+  const finish = (accepted: boolean) => {
+    if (finished) return;
+    finished = true;
+    window.removeEventListener("pagehide", discard);
+    if (started && !accepted) {
+      if (!navigator.locks) {
+        try {
+          setLocalStorageItem(key, entry, EndingVm);
+        } catch {
+          // Still try to delete it now.
+        }
+      }
+      endVm(entry);
+    }
+    held.resolve(accepted);
+  };
+  const discard = () => finish(false);
+  if (navigator.locks) {
+    void navigator.locks
+      .request(key, async () => {
+        if (finished) return;
+        setLocalStorageItem(key, entry, EndingVm);
+        started = true;
+        start();
+        // Keep each abandoned VM separately until cleanup finishes, even if other tabs also close.
+        if (await held.promise) removeLocalStorageItem(key);
+      })
+      .catch(() => {
+        // If the reservation cannot be saved, confirmation can still start the VM.
+      });
+  } else {
+    // Plain HTTP on a LAN has no Web Locks.
+    window.addEventListener("pagehide", discard);
+    started = true;
+    start();
+  }
+  return { discard, accept: () => finish(true) };
+}
+
+function recoverMoveVms() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (!key.startsWith(MOVE_KEY)) continue;
+      const recover = () => {
+        const entry = getLocalStorageItem(key, EndingVm);
+        if (entry && key === MOVE_KEY + entry.environmentId) endVm(entry);
+      };
+      if (navigator.locks) void navigator.locks.request(key, recover).catch(() => {});
+      else recover();
+    }
+  } catch {
+    // Storage can be disabled.
+  }
 }
 
 /** The VM that a draft has started. */
@@ -141,8 +215,7 @@ const isOfDraft = (
 ) => Object.values(drafts).some(({ cloud }) => cloud?.environmentId === environmentId);
 
 /** Whether a draft or a thread needs the VM after all, for example because another window sent it. */
-const isInUse = ({ environmentId, hostId }: EndingVm) =>
-  appAtomRegistry.get(packingOfHostAtom(hostId)).includes(environmentId) ||
+const isInUse = ({ environmentId }: EndingVm) =>
   appAtomRegistry.get(threadSends.sendsAtom).has(environmentId) ||
   appAtomRegistry.get(threadSends.copiesAtom).has(environmentId) ||
   (appAtomRegistry.get(environmentSnapshotAtom(environmentId))?.threads.length ?? 0) > 0 ||
@@ -174,6 +247,7 @@ const readyVmsAtom = Atom.make((get) => {
       !held.has(environmentId) &&
       get(environmentPresentations.connectionPhaseAtom(hostId)) === "connected" &&
       canDelete(get, hostId) &&
+      !get(packingOfHostAtom(hostId)).includes(environmentId) &&
       // Without its list, a message that another window sent would not count.
       AsyncResult.isSuccess(get(boatEnvironment.cloud({ environmentId: hostId, input: {} }))),
   );
@@ -183,6 +257,7 @@ const running = new Set<EnvironmentId>();
 
 /** Deletes the VMs of dropped drafts and of messages that were taken back. */
 export function startDeletingDraftVms(): () => void {
+  recoverMoveVms();
   const stopDeleting = appAtomRegistry.subscribe(
     readyVmsAtom,
     (entries) => {

@@ -139,6 +139,8 @@ export function useThreadActionMenu(input: {
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
     const cloudMenu = readCloudThreadMenu(threadRef, m, {
+      settleThread,
+      unsettleThread,
       confirmAndDeleteThread,
       markThreadUnread,
     });

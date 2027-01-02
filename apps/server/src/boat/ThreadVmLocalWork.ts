@@ -13,8 +13,9 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { TransferIdPattern } from "./transfer.ts";
 import * as ThreadVm from "./ThreadVm.ts";
 
-/** The bundle's only ref. */
+/** A bundle carries one ref. An unborn project needs its synthetic first commit in the pack. */
 export const BUNDLE_REF = "refs/t3code/boat/head";
+export const UNBORN_BUNDLE_REF = "refs/t3code/boat/unborn";
 
 /** Where a thread with local work starts on the VM. */
 export const LocalWorkStart = Schema.Struct({

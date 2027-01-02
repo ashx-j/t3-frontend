@@ -42,6 +42,7 @@ const BoatOperation = Schema.Literals([
   "listSandboxes",
   "createSandbox",
   "forkSandbox",
+  "hostPort",
   "resumeSandbox",
   "stopSandbox",
   "getStop",
@@ -59,6 +60,7 @@ const OPERATION_ACTIONS: Readonly<Record<BoatOperation, ReadonlyArray<BoatKeyAct
   listSandboxes: ["sandbox.read"],
   createSandbox: ["sandbox.create"],
   forkSandbox: ["sandbox.create", "sandbox.fork"],
+  hostPort: ["host"],
   resumeSandbox: ["sandbox.resume"],
   stopSandbox: ["sandbox.stop"],
   getStop: ["sandbox.read"],
@@ -294,9 +296,11 @@ const BoatSandbox = Schema.Struct({
   access: nullable(Schema.String),
   /** The name of the Boat environment that its variables and sign-ins come from. */
   environment: nullable(Schema.String),
+  environmentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  environmentVersion: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   /**
    * The names of the variables it was created or forked with. Unlike the labels, a VM cannot change
-   * them. Only `listSandboxes` asks for them.
+   * them. The starter can replace them on resume.
    */
   variables: nullable(Schema.Array(Schema.String)),
 });
@@ -366,10 +370,14 @@ export class BoatApi extends Context.Service<
   {
     /** Reads the account's limits with the saved key, or with `apiKey`, which it does not save. */
     readonly limits: (apiKey?: SettingsSecretValue) => Effect.Effect<BoatLimits, BoatApiError>;
-    readonly getSandbox: (sandboxId: string) => Effect.Effect<BoatSandbox, BoatApiError>;
+    readonly getSandbox: (
+      sandboxId: string,
+      include?: "variables",
+    ) => Effect.Effect<BoatSandbox, BoatApiError>;
     /** Every sandbox of this person that has all of `labels`, stopped ones too, newest first. */
     readonly listSandboxes: (
       labels: Readonly<Record<string, string>>,
+      include?: "environmentId",
     ) => Effect.Effect<ReadonlyArray<BoatSandbox>, BoatApiError>;
     /** Returns while the sandbox still starts; poll `getSandbox` for its state. */
     readonly createSandbox: (
@@ -383,6 +391,7 @@ export class BoatApi extends Context.Service<
         readonly environment?: string;
       },
     ) => Effect.Effect<{ readonly id: string }, BoatApiError>;
+    readonly hostPort: (sandboxId: string, port: number) => Effect.Effect<void, BoatApiError>;
     readonly resumeSandbox: (input: {
       readonly sandboxId: string;
       /** Without it the sandbox keeps the auto-stop length it had. */
@@ -670,17 +679,18 @@ export const make = Effect.fnUntraced(function* (
         freshKey: true,
       });
     }),
-    getSandbox: Effect.fn("BoatApi.getSandbox")(function* (sandboxId) {
+    getSandbox: Effect.fn("BoatApi.getSandbox")(function* (sandboxId, include) {
       const { sandbox } = yield* send({
         operation: "getSandbox",
         method: "GET",
         path: sandboxPath(sandboxId),
+        ...(include && { query: [["include", include] as const] }),
         decode: decodeSandbox,
         repeatable: true,
       });
       return sandbox;
     }),
-    listSandboxes: Effect.fn("BoatApi.listSandboxes")(function* (labels) {
+    listSandboxes: Effect.fn("BoatApi.listSandboxes")(function* (labels, include) {
       const filter = Object.entries(labels).map(
         ([key, value]) => ["label", `${key}=${value}`] as const,
       );
@@ -693,7 +703,7 @@ export const make = Effect.fnUntraced(function* (
           path: "/sandboxes",
           query: [
             ["limit", LIST_PAGE_SIZE],
-            ["include", "variables,dataExpiresAt"],
+            ["include", include ? `variables,dataExpiresAt,${include}` : "variables,dataExpiresAt"],
             ...filter,
             ...(cursor === null ? [] : [["cursor", cursor] as const]),
           ],
@@ -732,12 +742,22 @@ export const make = Effect.fnUntraced(function* (
         repeatable: true,
       });
     }),
-    resumeSandbox: Effect.fn("BoatApi.resumeSandbox")(function* ({ sandboxId, ttlSeconds }) {
+    hostPort: Effect.fn("BoatApi.hostPort")(function* (sandboxId, port) {
+      yield* send({
+        operation: "hostPort",
+        method: "POST",
+        path: sandboxPath(sandboxId, "/host"),
+        body: { port, public: true },
+        decode: Effect.succeed,
+        repeatable: true,
+      });
+    }),
+    resumeSandbox: Effect.fn("BoatApi.resumeSandbox")(function* ({ sandboxId, ...options }) {
       yield* send({
         operation: "resumeSandbox",
         method: "POST",
         path: sandboxPath(sandboxId, "/resume"),
-        body: { ttlSeconds },
+        body: options,
         decode: Effect.succeed,
         // It counts as a start and Boat takes no idempotency key for it.
         repeatable: false,

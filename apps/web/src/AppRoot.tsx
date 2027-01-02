@@ -9,6 +9,7 @@ import { startThreadVmConnections } from "./boat/connectThreadVms";
 import { startForgettingDeletedThreads } from "./boat/deleteCloudThread";
 import { startRecoveringTransfers } from "./boat/localWork";
 import { followCloudSetup } from "./boat/pickCloud";
+import { followSpareActivity } from "./boat/SpareActivity";
 import { startDeletingDraftVms } from "./boat/draftVms";
 import { startFollowingSends, startTakeBacks } from "./boat/takeBack";
 import { startSavingSentThreads } from "./boat/threadSends";
@@ -52,6 +53,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       startSettlingOriginals(),
       startDeletingDraftVms(),
       followCloudSetup(),
+      followSpareActivity(),
       startLegacyThreadMigrationToast(m),
       startPermissionUpdateNotices(router, m),
       startGuideRunNotifications(appAtomRegistry, router, m),

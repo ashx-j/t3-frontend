@@ -13,6 +13,7 @@ import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/th
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
+  createMobileMoveSnapshots,
   createEnvironmentThreadStateAtoms,
   startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
@@ -111,20 +112,31 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
+  (ref) => environmentThreadShells.threadShellAtom(ref),
 );
 
 // The trial has no thread-tag filter setting, so no tag hides a thread.
 const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
 
+const movedThreads = createMobileMoveSnapshots(connectionAtomRuntime, {
+  connectionStateAtom: environmentCatalog.stateAtom,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  configValueAtom: serverEnvironment.configValueAtom,
+  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+});
+export const pendingCloudMoveAtom = movedThreads.pendingMoveAtom;
+
 /** Threads across every connected environment, with run and request state for list rows. */
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
+  snapshotAtom: movedThreads.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  groupOriginsAtom: movedThreads.groupOriginsAtom,
 });
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
@@ -162,7 +174,7 @@ const noViewAtom = Atom.make(null).pipe(Atom.keepAlive, Atom.withLabel("nitro:no
 
 const steadyShells = createSteadyShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
+  snapshotAtom: movedThreads.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   rowActionsAtom: threadEnvironment.rowActionsAtom,
   connectionStateAtom: environmentCatalog.stateAtom,
@@ -243,6 +255,7 @@ export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtom
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  groupOriginsAtom: movedThreads.groupOriginsAtom,
 }).navigationThreadShellsAtom;
 
 export const environmentProjects = createEnvironmentProjectAtoms({

@@ -104,6 +104,42 @@ cat >>"$g/config" <<'CONFIG'
   window = 0
   compression = 1
 CONFIG
+limit() {
+  vm ls-remote --exit-code "$T3B_URL/limit" 'refs/t3b-limit/*' refs/t3b-full-history >"$tmp/limit"
+}
+check_repository() {
+  [ -n "$T3B_REPOSITORY" ] || return 0
+  remote=$(git remote get-url -- "$T3B_REMOTE" 2>/dev/null) || refuse other-repository
+  case "$remote" in *'
+'*) refuse other-repository ;; esac
+  repo=$(printf '%s\n' "$remote" | tr '[:upper:]' '[:lower:]' |
+    sed -nE 's#^((https?|ssh|git)://([^/@]+@)?|git@)(ssh\.)?github\.com(:[0-9]+)?[:/]([^/]+/[^/]+)/?$#\6#p')
+  if [ -z "$repo" ]; then
+    # Match the project resolver's SSH aliases without opening a connection.
+    resolved=$(printf '%s\n' "$remote" |
+      sed -nE 's#^(ssh://)?(([[:alnum:]_][[:alnum:]_.-]*@)?[[:alnum:]][[:alnum:]._-]*)(:[0-9]+)?[:/]([^/]+/[^/]+)/?$#\2/\5#p')
+    [ -n "$resolved" ] || refuse other-repository
+    target=$(printf '%s\n' "$resolved" | cut -d/ -f1)
+    host=$(ssh -G "$target" 2>/dev/null | tr -d '\r' | awk '$1=="hostname" {print tolower($2); exit}')
+    case "$host" in github.com|ssh.github.com) ;; *) refuse other-repository ;; esac
+    repo=$(printf '%s\n' "$resolved" | cut -d/ -f2- | tr '[:upper:]' '[:lower:]')
+  fi
+  repo=$(printf '%s\n' "$repo" | sed 's/\.git$//')
+  [ "$repo" = "$T3B_REPOSITORY" ] || refuse other-repository
+}
+github_branch() {
+  prefix_ref=refs/remotes/$T3B_REMOTE/
+  if [ -z "$branch" ]; then
+    target=$(git symbolic-ref -q "$prefix_ref"HEAD) || refuse github-base
+    branch=$(printf '%s\n' "$target" | awk -v ref="$prefix_ref" 'index($0,ref)==1 {print substr($0,length(ref)+1)}')
+    [ -n "$branch" ] || refuse github-base
+  fi
+  git check-ref-format "$prefix_ref$branch" || refuse github-base
+  start=$(git rev-parse --verify -q "$prefix_ref$branch^{commit}") || refuse github-base
+  head=$start
+  files=0
+  T3B_GITHUB=0
+}
 is_partial() { git config --get-regexp '^(remote\..*\.promisor|extensions\.partialclone)$' >/dev/null; }
 borrow() {
   [ "$(git rev-parse --show-object-format)" = sha1 ] || refuse object-format
@@ -171,6 +207,11 @@ stayed() {
   cat "$tmp/stayed"
 }
 nothing() {
+  if [ -n "$T3B_REPOSITORY" ]; then again limit; fi
+  if [ -s "$tmp/limit" ] && grep -q '[[:space:]]refs/t3b-full-history$' "$tmp/limit"; then
+    github_branch
+    return
+  fi
   { printf 'nothing\nbranch=%s\n' "$branch"; stayed; } | answer
   exit 0
 }
@@ -195,9 +236,13 @@ if [ "$T3B_PLAIN" != 1 ] && git rev-parse --git-dir >/dev/null 2>&1; then
   prefix=$GIT_PREFIX
   case "$prefix" in *'
 '*) refuse invalid-name ;; esac
+  check_repository
   borrow
   branch=$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')
-  if [ -n "$T3B_BASE" ] && [ "$T3B_BASE" != "$branch" ]; then
+  if [ "$T3B_BRANCH_ONLY" = 1 ]; then
+    branch=$T3B_BASE
+    github_branch
+  elif [ -n "$T3B_BASE" ] && [ "$T3B_BASE" != "$branch" ]; then
     branch=$T3B_BASE
     ref=refs/heads/$branch
     git check-ref-format "$ref" || refuse base
@@ -215,6 +260,7 @@ if [ "$T3B_PLAIN" != 1 ] && git rev-parse --git-dir >/dev/null 2>&1; then
   fi
 else
   kind=folder
+  [ -z "$T3B_REPOSITORY" ] && [ "$T3B_BRANCH_ONLY" = 0 ] || refuse other-repository
   [ -z "$T3B_BASE" ] || refuse base
   files=1
   echo '${plainFolderAttributes}' >"$g/info/attributes"
@@ -408,7 +454,15 @@ commits=0
 if [ "$kind" = repo ]; then
   commits=$(GIT_OBJECT_DIRECTORY="$g/objects" git rev-list --count "$start" --not --remotes="$T3B_REMOTE") || refuse missing-object
 fi
-bytes=$(GIT_OBJECT_DIRECTORY="$g/objects" git rev-list --disk-usage --objects "$head" --not --remotes="$T3B_REMOTE") || refuse missing-object
+set -- --not --remotes="$T3B_REMOTE"
+if [ -n "$T3B_REPOSITORY" ]; then
+  [ -s "$tmp/limit" ] || again limit
+  if grep -q '[[:space:]]refs/t3b-full-history$' "$tmp/limit"; then
+    set --
+    T3B_GITHUB=0
+  fi
+fi
+bytes=$(GIT_OBJECT_DIRECTORY="$g/objects" git rev-list --disk-usage --objects "$head" "$@") || refuse missing-object
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 if [ "$kind" = repo ] && { [ "$T3B_GITHUB" != 1 ] || ! git for-each-ref --count=1 --format='%(refname)' "refs/remotes/$T3B_REMOTE" | grep -q .; }; then
   vm -c core.quotePath=false diff --name-only --no-ext-diff --no-textconv -G'^oid sha256:[0-9a-f]{64}$' 4b825dc642cb6eb9a060e54bf8d69288fbee4904 "$head" |
@@ -439,10 +493,7 @@ if [ "$T3B_MODE" = pack ]; then
   head -c 8192 "$tmp/report"
   exit 0
 fi
-limit() {
-  vm ls-remote --exit-code "$T3B_URL/limit" 'refs/t3b-limit/*' >"$tmp/limit"
-}
-again limit
+[ -s "$tmp/limit" ] || again limit
 max=$(sed -n 's/^[0-9a-f]*[[:space:]]refs\/t3b-limit\/\([0-9][0-9]*\)$/\1/p' "$tmp/limit")
 case "$max" in ''|*[!0-9]*|?????????????????*) refuse invalid-limit ;; esac
 [ "$bytes" -le "$max" ] || refuse too-large "bytes=$bytes" "maxBytes=$max"

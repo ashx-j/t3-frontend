@@ -14,6 +14,7 @@ import {
   type RepositoryIdentity,
   ScopedProjectRef,
 } from "@t3tools/contracts/environment";
+import type { BoatVmStartup } from "@t3tools/contracts/settings";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Schema from "effect/Schema";
 
@@ -21,7 +22,24 @@ import type { EnvironmentProject } from "../state/models.ts";
 import type { StartThreadTurnInput } from "../operations/commands.ts";
 import { sourceControlClients } from "../sourceControlClients.ts";
 import { normalizeThreadPullRequestKey } from "../threadPullRequests.ts";
-import { goesAlong, keepsChangesHere, projectBase, type ProjectWork } from "./localWork.ts";
+import { goesAlong, keepsChangesHere, projectRefQuery, type ProjectWork } from "./localWork.ts";
+
+export function draftStartTrigger(
+  mode: BoatVmStartup,
+  intent: "pick" | "input" | null,
+  hasContent: boolean,
+) {
+  if (!intent || mode === "send" || mode === "spare") return null;
+  if (intent === "pick" && mode === "select") return "select";
+  return hasContent ? "compose" : null;
+}
+
+const DraftWorkspace = Schema.Struct({
+  branch: Schema.NullOr(Schema.String),
+  worktreePath: Schema.NullOr(Schema.String),
+  envMode: Schema.Literals(["local", "worktree"]),
+});
+type DraftWorkspace = typeof DraftWorkspace.Type;
 
 /** What an unsent draft remembers about the VM it will run on. */
 export const CloudDraft = Schema.Struct({
@@ -33,6 +51,8 @@ export const CloudDraft = Schema.Struct({
   waitingForSetup: Schema.optionalKey(Schema.Boolean),
   /** Whether the draft has started its VM, which then has to go with it. */
   isStarted: Schema.optionalKey(Schema.Boolean),
+  /** The workspace from before Cloud, which the draft gets back when it leaves. */
+  workspace: Schema.optionalKey(DraftWorkspace),
   /** What goes along of the base's local work. Absent for all of it. */
   localWork: Schema.optionalKey(Schema.Literals(["commits", "none"])),
   /** The text and the ids of what was attached, of the first version that the machine can have. */
@@ -151,14 +171,16 @@ export const askedLocalWork = (asked: BoatLocalWorkInput | undefined): LocalWork
       ? "all"
       : "commits";
 
+type CloudDraftChange = {
+  readonly cloud?: CloudDraft | null | undefined;
+  readonly projectRef?: ScopedProjectRef | undefined;
+  readonly environmentSelection?: "auto" | "manual" | undefined;
+};
+
 /** A draft stops being a cloud draft when it goes to another project or machine. */
 export function cloudDraftAfterChange(
   existing: (ScopedProjectRef & { readonly cloud?: CloudDraft }) | undefined,
-  change: {
-    readonly cloud?: CloudDraft | null | undefined;
-    readonly projectRef?: ScopedProjectRef | undefined;
-    readonly environmentSelection?: "auto" | "manual" | undefined;
-  },
+  change: CloudDraftChange,
 ): CloudDraft | undefined {
   if (change.cloud !== undefined) return change.cloud ?? undefined;
   if (change.environmentSelection === "auto") return undefined;
@@ -168,6 +190,16 @@ export function cloudDraftAfterChange(
     (projectRef.environmentId !== existing?.environmentId ||
       projectRef.projectId !== existing.projectId);
   return moves ? undefined : existing?.cloud;
+}
+
+/** The draft as a change finds it. One that leaves Cloud has its earlier workspace again. */
+export function beforeCloudChange<
+  Draft extends ScopedProjectRef & DraftWorkspace & { readonly cloud?: CloudDraft },
+>(existing: Draft, change: CloudDraftChange): Draft {
+  const workspace = existing.cloud?.workspace;
+  return workspace && !cloudDraftAfterChange(existing, change)
+    ? { ...existing, ...workspace }
+    : existing;
 }
 
 function isOnGitHub(identity: RepositoryIdentity | null | undefined): boolean {
@@ -251,27 +283,31 @@ const priority = [
   "permission",
 ];
 
+type DraftUpload = {
+  readonly file: unknown;
+  readonly uploadedAttachmentId?: string;
+  readonly uploadEnvironmentId?: EnvironmentId;
+};
+
 /** A starter may already hold the only copy of a file after a reload. */
+export function requiresCloudStarter(cloud: CloudDraft, files: ReadonlyArray<DraftUpload> = []) {
+  if (cloud.isStarted || cloud.handedOver || !cloud.project) return true;
+  return files.some(
+    (file) =>
+      file.file === null &&
+      file.uploadedAttachmentId !== undefined &&
+      file.uploadEnvironmentId === cloud.starterId,
+  );
+}
+
 export function selectCloudHost<Host extends CloudHost>(
   hosts: ReadonlyArray<Host>,
   sourceId: EnvironmentId,
   cloud?: CloudDraft,
-  files: ReadonlyArray<{
-    readonly file: unknown;
-    readonly uploadedAttachmentId?: string;
-    readonly uploadEnvironmentId?: EnvironmentId;
-  }> = [],
+  files?: ReadonlyArray<DraftUpload>,
 ): Host | null {
   const capable = hosts.filter((host) => host.supportsProjects);
-  const onlyOnStarter =
-    cloud?.starterId &&
-    files.some(
-      (file) =>
-        file.file === null &&
-        file.uploadedAttachmentId !== undefined &&
-        file.uploadEnvironmentId === cloud.starterId,
-    );
-  if (cloud && (cloud.isStarted || cloud.handedOver || !cloud.project || onlyOnStarter)) {
+  if (cloud && requiresCloudStarter(cloud, files)) {
     return capable.find((host) => host.environmentId === cloud.starterId) ?? null;
   }
   const rank = (host: CloudHost) =>
@@ -293,16 +329,36 @@ export function selectCloudHost<Host extends CloudHost>(
   );
 }
 
-interface DraftBase {
-  readonly envMode: "local" | "worktree";
-  readonly branch: string | null;
-  readonly worktreePath: string | null;
-}
-
-/** The branch of GitHub's to start from: the base the user picked, or null for the default one. */
-function cloudRef(draft: DraftBase): string | null {
-  if (draft.envMode !== "worktree" || draft.worktreePath !== null) return null;
-  return draft.branch?.replace(/^origin\//, "") ?? null;
+/** Only a starter packing its own checkout still needs the name as the user saw it. */
+async function cloudDraftBase(
+  cloud: CloudDraft,
+  draft: DraftWorkspace,
+  work: ProjectWork | null | "away",
+  remote: string | null,
+  localBranchExists: (name: string) => Promise<boolean | null>,
+) {
+  const files = cloud.project?.source === "files";
+  if (cloud.project?.source === "empty") return null;
+  if (work === "away") {
+    const branch = projectRefQuery(draft.branch, remote ?? "origin");
+    const isLocal =
+      draft.branch !== null && branch !== draft.branch && (await localBranchExists(draft.branch));
+    return isLocal ? draft.branch : branch;
+  }
+  if (cloud.starterId === cloud.source.environmentId && !files) {
+    if (localWorkChoice(cloud, work) !== "none") return draft.branch;
+    const isOnGitHub = work !== null && work.githubBranch !== null;
+    if (!isOnGitHub && (draft.envMode !== "worktree" || draft.worktreePath !== null)) return null;
+  }
+  if (work?.detachedHead) return null;
+  if (!draft.branch) return files ? null : (work?.githubBranch ?? null);
+  if (work?.selectedBranch) return work.selectedBranch;
+  if (work?.githubBranch) return work.githubBranch;
+  if (!remote) return draft.branch.includes("/") ? undefined : draft.branch;
+  const branch = projectRefQuery(draft.branch, remote);
+  if (branch === draft.branch) return branch;
+  const local = await localBranchExists(draft.branch);
+  return local === null ? undefined : local ? draft.branch : branch;
 }
 
 export type CloudTurn = Pick<
@@ -311,32 +367,35 @@ export type CloudTurn = Pick<
 > & { readonly modelSelection: ModelSelection };
 
 /** What the user's machine keeps of a draft's first message until the VM has it. */
-export function cloudThreadSend(input: {
+export async function cloudThreadSend(input: {
   readonly cloud: CloudDraft;
-  readonly draft: DraftBase;
-  /** What the last read found. Null if there was none. */
-  readonly work: ProjectWork | null;
-  readonly remoteName?: string;
+  readonly draft: DraftWorkspace;
+  readonly remoteName: string | null;
+  readonly localBranchExists: (name: string) => Promise<boolean | null>;
+  /**
+   * What the last read found. Null if there was none, and `away` if the thread starts from GitHub
+   * because the project's machine is not connected.
+   */
+  readonly work: ProjectWork | null | "away";
   /** The pull request that the draft was made for. */
   readonly pullRequestUrl: string | null;
   readonly commandId: CommandId;
   readonly turn: CloudTurn;
-}): BoatSendMessageInput {
-  const { cloud, draft, turn, work } = input;
-  const choice = localWorkChoice(cloud, work);
+}): Promise<BoatSendMessageInput | null> {
+  const { cloud, draft, turn } = input;
+  const work = input.work === "away" ? null : input.work;
+  const baseRef = await cloudDraftBase(
+    cloud,
+    draft,
+    input.work,
+    input.remoteName,
+    input.localBranchExists,
+  );
+  if (baseRef === undefined) return null;
+  const choice = input.work === "away" ? "none" : localWorkChoice(cloud, work);
   const remote = cloud.starterId !== cloud.source.environmentId;
   const files = cloud.project?.source === "files";
   const needsSnapshot = files || !remote || !work?.githubBranch || goesAlong(work, choice);
-  // With `origin/` the machine finds no local work, and without it the local branch of that name.
-  const baseRef =
-    remote || files
-      ? work?.detachedHead
-        ? null
-        : (projectBase(draft.branch, input.remoteName ?? "origin") ??
-          (files ? null : (work?.githubBranch ?? null)))
-      : choice === "none"
-        ? cloudRef(draft)
-        : draft.branch;
   const isHeldBack = choice === "all" && work !== null && keepsChangesHere(work);
   const pullRequest =
     input.pullRequestUrl === null

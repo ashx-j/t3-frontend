@@ -20,7 +20,7 @@ import { ThreadSyncStatus } from "./chat/ThreadNow";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
-import { awaitsSendAtom, vmOfThread } from "../boat/threadSends";
+import { awaitsSendAtom, leavingVmsAtom, vmOfThread } from "../boat/threadSends";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useOpenableThreadShell } from "../lib/archivedThreadsState";
 import { isElectron } from "../env";
@@ -188,7 +188,10 @@ export function ThreadRouteView({
     unlistedThreadDetail.error,
   );
 
-  const missing = renderState === "missing" && !followsRetry;
+  const isLeaving = useAtomValue(leavingVmsAtom).some(
+    (id) => id === serverThreadRef?.environmentId,
+  );
+  const missing = renderState === "missing" && !followsRetry && !isLeaving;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !(bootstrapComplete || isArchived)) {

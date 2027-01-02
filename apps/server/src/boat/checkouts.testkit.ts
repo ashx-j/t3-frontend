@@ -20,7 +20,18 @@ export const makeCheckouts = Effect.gen(function* () {
     runner
       .run({
         command: "git",
-        args: ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+        // Newer Git goes on in the background after a commit or fetch, while a test looks at the files.
+        args: [
+          "-C",
+          cwd,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "-c",
+          "maintenance.auto=false",
+          ...args,
+        ],
       })
       .pipe(
         Effect.tap(({ code, stderr }) =>

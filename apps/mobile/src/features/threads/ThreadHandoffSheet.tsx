@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   isAtomCommandInterrupted,
@@ -19,6 +20,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useEnvironmentQuery } from "../../state/query";
+import { pendingCloudMoveAtom } from "../../state/threads";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
@@ -48,6 +50,8 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
   const outboxWaiting = useQueuedThreadKeys().has(scopedThreadKey(environmentId, threadId));
   const close = () => navigation.goBack();
 
+  const pending = useAtomValue(pendingCloudMoveAtom(environmentId, threadId));
+  const blocked = starting !== null || outboxWaiting || pending;
   const choose = async (target: EnvironmentId, projectId?: ProjectId) => {
     void Haptics.selectionAsync();
     setStarting(target);
@@ -74,7 +78,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     { environmentId, threadId },
     picked,
     needsProject,
-    starting !== null || outboxWaiting,
+    blocked,
     chosen?.projectChoices,
   );
   const content = (
@@ -105,10 +109,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         </Text>
       ) : (
         options.map((option) => {
-          const disabled =
-            (option.reason !== null && !option.projectSelectionRequired) ||
-            starting !== null ||
-            outboxWaiting;
+          const disabled = (option.reason !== null && !option.projectSelectionRequired) || blocked;
           return (
             <Pressable
               key={option.environmentId}
@@ -138,7 +139,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         <Button
           label={project.clone ? gt`Add project and move` : gt`Move`}
           tone="primary"
-          disabled={starting !== null || outboxWaiting}
+          disabled={blocked}
           onPress={() => {
             if (project.clone) project.clone();
             else void choose(picked, project.projectId);

@@ -13,6 +13,9 @@ import * as ServerConfig from "../config.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CheckoutWork from "./CheckoutWork.ts";
+import * as ThreadWorkPack from "./ThreadWorkPack.ts";
+import { validateBundle } from "./threadBundle.ts";
 import { checkConversation } from "./ThreadCopyConversation.ts";
 import {
   decodeThreadCopyManifest,
@@ -24,6 +27,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { makeCheckouts, PROJECT } from "./checkouts.testkit.ts";
 import { ThreadVm } from "./ThreadVm.ts";
 import * as ThreadVmLosses from "./ThreadVmLosses.ts";
+import { BUNDLE_REF, startRef } from "./ThreadVmLocalWork.ts";
 import * as ThreadVmCopy from "./ThreadVmCopy.ts";
 import { makeThreadVmThreads, readThreadPresence } from "./ThreadVmThreads.ts";
 
@@ -211,43 +215,120 @@ it.layer(makeMcpTestBaseLayer({ prefix: "thread-vm-copy-" }))(
   },
 );
 
-it.effect("counts only this thread's files at a No project stop, without a Git bundle", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = scratchFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path);
-    const worktreePath = path.join(root, "first");
-    yield* fs.makeDirectory(path.join(worktreePath, "notes"), { recursive: true });
-    yield* fs.writeFileString(path.join(worktreePath, "notes", "result.txt"), "hello");
-    yield* fs.writeFileString(path.join(root, "another.txt"), "other");
-    const sink = yield* EventSink.EventSinkV2;
-    yield* sink.write({
-      events: [threadCreatedEvent("event:scratch", { ...thread, worktreePath })],
-    });
-    const environmentId = EnvironmentId.make("other-machine");
-    const copy = yield* ThreadVmCopy.make({
-      ...REQUEST,
-      project: {
-        id: thread.projectId,
-        source: "empty",
-        title: "No project",
-        scripts: [],
-        environmentId,
-      },
-    });
-    yield* copy.write;
-    const { manifest } = yield* readDisk;
-    assert.equal(manifest?.projectEnvironmentId, environmentId);
-    assert.equal(manifest?.repository, "");
-    assert.equal(manifest?.work.state, "none");
-    assert.deepStrictEqual(manifest?.work.leftOut, [
-      { reason: "files", count: 1, paths: [path.join("notes", "result.txt")] },
-    ]);
-    assert.deepStrictEqual(
-      manifest?.files.map(({ kind }) => kind),
-      ["conversation"],
-    );
-  }).pipe(Effect.scoped, Effect.provide(makeMcpTestBaseLayer({ prefix: "thread-vm-scratch-" }))),
+it.effect(
+  "saves only this thread's allowed files in a standalone bundle at a No project stop",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = scratchFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path);
+      const worktreePath = path.join(root, "first");
+      yield* fs.makeDirectory(path.join(worktreePath, "notes"), { recursive: true });
+      yield* fs.writeFileString(path.join(worktreePath, "notes", "result.txt"), "hello");
+      yield* fs.writeFileString(path.join(root, "another.txt"), "other");
+      yield* fs.writeFileString(path.join(worktreePath, ".env"), "excluded");
+      yield* fs.writeFileString(path.join(worktreePath, "notes", ".env.local"), "excluded");
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [threadCreatedEvent("event:scratch", { ...thread, worktreePath })],
+      });
+      const environmentId = EnvironmentId.make("other-machine");
+      const copy = yield* ThreadVmCopy.make({
+        ...REQUEST,
+        project: {
+          id: thread.projectId,
+          source: "empty",
+          title: "No project",
+          scripts: [],
+          environmentId,
+        },
+      });
+      yield* copy.write;
+      const { manifest } = yield* readDisk;
+      assert.equal(manifest?.projectEnvironmentId, environmentId);
+      assert.equal(manifest?.repository, "");
+      assert.equal(manifest?.work.state, "saved");
+      assert.deepStrictEqual(manifest?.work.leftOut, [
+        { reason: "ignored", count: 2, paths: [".env", "notes/.env.local"] },
+      ]);
+      const { git } = yield* makeCheckouts;
+      const bundle = path.join((yield* readDisk).folder, manifest!.files[1]!.name);
+      yield* git(root, "init", "--quiet");
+      yield* git(root, "fetch", bundle, BUNDLE_REF);
+      assert.equal(
+        (yield* git(root, "ls-tree", "-r", "--name-only", "FETCH_HEAD")).trim(),
+        "notes/result.txt",
+      );
+      assert.equal((yield* git(root, "show", "FETCH_HEAD:notes/result.txt")).trim(), "hello");
+    }).pipe(Effect.scoped, Effect.provide(makeMcpTestBaseLayer({ prefix: "thread-vm-scratch-" }))),
+);
+
+it.effect(
+  "recovers a file project's unpushed commit and working tree without its original checkout",
+  () =>
+    Effect.gen(function* () {
+      const { mine, git, home, commit, write } = yield* makeCheckouts;
+      yield* git(mine, "remote", "remove", "origin");
+      yield* git(mine, "update-ref", startRef(THREAD), "HEAD");
+      yield* write(mine, { ".env": "original" });
+      yield* git(mine, "add", "-f", ".env");
+      yield* commit(mine, { committed: "one" });
+      const head = yield* git(mine, "rev-parse", "HEAD");
+      yield* write(mine, {
+        edited: "two",
+        new: "three",
+        ".env": "excluded",
+        "sub/.env.local": "excluded",
+      });
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          threadCreatedEvent("event:files", { ...thread, projectId: PROJECT, worktreePath: mine }),
+        ],
+      });
+      const copy = yield* ThreadVmCopy.make({
+        ...REQUEST,
+        project: { id: PROJECT, title: "App", source: "files", subdirectory: null, scripts: [] },
+      });
+      yield* copy.write;
+      const { manifest, folder } = yield* readDisk;
+      assert.equal(manifest?.work.state, "saved");
+      assert.equal(manifest?.work.commits, 1);
+      assert.equal(manifest?.work.uncommittedFiles, 2);
+      const bundle = folder + "/" + manifest!.files[1]!.name;
+      yield* git(home, "init", "--bare", "restored");
+      const restored = home + "/restored";
+      yield* git(restored, "fetch", bundle, BUNDLE_REF);
+      assert.equal(yield* git(restored, "rev-parse", "FETCH_HEAD^"), head);
+      assert.equal(yield* git(restored, "show", "FETCH_HEAD:edited"), "two");
+      assert.equal(yield* git(restored, "show", "FETCH_HEAD:new"), "three");
+      assert.equal(yield* git(restored, "show", "FETCH_HEAD:.env"), "original");
+      assert.equal(yield* git(restored, "ls-tree", "FETCH_HEAD", "sub/.env.local"), "");
+      assert.equal(manifest?.work.leftOut.find((entry) => entry.reason === "ignored")?.count, 2);
+
+      const shallow = home + "/shallow";
+      yield* git(home, "clone", "--no-local", "--depth=1", mine, shallow);
+      yield* git(shallow, "remote", "remove", "origin");
+      yield* git(shallow, "update-ref", startRef(THREAD), "HEAD");
+      yield* write(shallow, { edited: "shallow result", ".env": "excluded" });
+      const pack = yield* ThreadWorkPack.make;
+      const snapshot = yield* pack({
+        cwd: shallow,
+        fileProject: true,
+        threadId: THREAD,
+        folder,
+        previous: null,
+      });
+      assert.deepEqual(snapshot.work.folderRepositories, ["."]);
+      assert(snapshot.file);
+      const file = folder + "/" + snapshot.file.name;
+      assert.isTrue(yield* validateBundle(yield* CheckoutWork.make, file, true));
+      yield* git(restored, "fetch", file, BUNDLE_REF);
+      assert.equal(yield* git(restored, "show", "FETCH_HEAD:edited"), "shallow result");
+      assert.equal(yield* git(restored, "show", "FETCH_HEAD:.env"), "original");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(makeMcpTestBaseLayer()))),
+    ),
 );
 
 it.effect("keeps the result of a renamed project folder within its own worktree", () =>

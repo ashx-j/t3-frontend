@@ -18,7 +18,7 @@ import type { EnvironmentProject } from "../state/shell.ts";
 import type { MachineSleep } from "../connection/model.ts";
 import { folderRepositoryNames, sentFolderText } from "./localWork.ts";
 import { isCheckoutOf } from "./cloudDraft.ts";
-import type { CloudThreadCopy, OpenThreadCopy } from "./threadCopies.ts";
+import { recoverableCopy, type CloudThreadCopy, type OpenThreadCopy } from "./threadCopies.ts";
 import { threadVmErrorText } from "./threadSends.ts";
 
 type LeftOut = BoatThreadWork["leftOut"][number];
@@ -62,11 +62,7 @@ export interface LiveThreadWork extends ScopedThreadRef {
 
 export type ShownThreadWork = BoatThreadCopy | LiveThreadWork;
 
-/**
- * What the user can do about work that GitHub lacks: get it as a branch, wake the only machine that
- * has it, or nothing, because it is lost.
- */
-export type ThreadWorkAction = "branch" | "folder" | "wake" | "lost";
+export type ThreadWorkAction = "bundle" | "branch" | "folder" | "wake" | "lost";
 
 export function resultMode(source: Pick<BoatThreadSource, "source" | "baseCommit">) {
   return source.source === "empty" || (source.source === "files" && !source.baseCommit)
@@ -94,6 +90,12 @@ function filesToDownload(work: BoatThreadWork) {
   return work.leftOut.find(({ reason }) => reason === "files");
 }
 
+/** Whether the number of files includes those that came from the user's machine. */
+export const countsWholeFolder = (
+  source: BoatThreadSource["source"] | undefined,
+  work: BoatThreadWork | null,
+) => source === "files" && work !== null && filesToDownload(work) !== undefined;
+
 export function workAfterDownload(work: BoatThreadWork): BoatThreadWork {
   return {
     ...work,
@@ -111,6 +113,8 @@ export function threadWorkAction(
 ): ThreadWorkAction | null {
   const action = typeof canFetch === "object" ? resultMode(canFetch) : "branch";
   if (work === null) return canFetch ? action : null;
+  if ((source === "files" || source === "empty") && work.savedAt && (disk !== "kept" || !canFetch))
+    return "bundle";
   if (
     work.state === "none" &&
     !work.folderRepositories?.length &&
@@ -195,8 +199,10 @@ export function shownWorkCopy(input: {
       entry.copy.work.state === "saved" &&
       entry.copy.work.savedAt !== null,
   );
-  const shown = holder?.copy ?? copy;
-  return threadWorkAction(shown) === null ? null : shown;
+  const shown = recoverableCopy(holder?.copy ?? copy, [copy, ...kept.map((entry) => entry.copy)]);
+  return threadWorkAction(shown) === null && !shown.previousConversation && !shown.previousWork
+    ? null
+    : shown;
 }
 
 /** Which copy to tell of a thread's work with, for a line under its last message. */
@@ -248,7 +254,11 @@ function matchesWork(branch: ThreadBranch | null, shown: ShownThreadWork): boole
   const { work } = shown;
   if (!work || work.state === "unreadable") return false;
   if ("folder" in branch)
-    return !!work.fingerprint && !!filesToDownload(work) && branch.fingerprint === work.fingerprint;
+    return (
+      !!work.fingerprint &&
+      (!!filesToDownload(work) || work.folderRepositories !== undefined) &&
+      branch.fingerprint === work.fingerprint
+    );
   const fingerprint = hasLargeWork(work)
     ? work.resultFingerprint
     : work.state === "saved"

@@ -1,9 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import {
+  SourceControlProviderKind,
+  SourceControlRepositoryError,
+} from "@t3tools/contracts/sourceControl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { assert, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -49,6 +56,9 @@ it("distinguishes GitHub refusing a clone from a broken connection", () => {
     deniedByGitHub("remote_unreachable", "fatal: Could not read from remote repository."),
   );
   assert.isFalse(deniedByGitHub(undefined, "The requested URL returned error: 503"));
+  assert.isFalse(
+    deniedByGitHub(undefined, "rate limit exceeded. The requested URL returned error: 403"),
+  );
 });
 
 const projectId = ProjectId.make("cloud-project");
@@ -256,4 +266,79 @@ it.effect("a finished checkout is kept, whether or not the record already says r
     assert.equal(yield* fileSystem.readFileString(work), "unpushed\n");
     assert.lengthOf((yield* projects.snapshot).projects, 1);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["denied", "late", "offline"] as const)(
+  "a %s GitHub clone uses the appropriate retry schedule and checkout",
+  (scenario) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      const vm = yield* setUp;
+      const original = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const clock = yield* Clock.Clock;
+      let attempts = 0;
+      const checkout = baseDir + "/projects/project";
+      if (scenario === "denied") {
+        yield* fs.makeDirectory(baseDir + "/projects", { recursive: true });
+        yield* fs.rename(baseDir + "/origin", checkout);
+        yield* fs.writeFileString(
+          checkout + "/.git/boat-project",
+          JSON.stringify({ environmentId: request.environmentId }),
+        );
+      }
+      const start = ThreadVmPreparation.prepare({
+        ...request,
+        project: { ...request.project, allowFileFallback: true },
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Environment, {
+          ...(yield* HostProcess.Environment),
+          T3_BOAT_HOST_COMMAND: baseDir + "/missing-host-command",
+        }),
+        Effect.provideService(SourceControlRepositoryService.SourceControlRepositoryService, {
+          ...original,
+          cloneRepository: (input, options) =>
+            Effect.gen(function* () {
+              attempts++;
+              if (scenario === "late" && attempts === 2)
+                return yield* original.cloneRepository(input, options);
+              const detail =
+                scenario === "offline"
+                  ? "The requested URL returned error: 503"
+                  : "remote: Repository not found.";
+              return yield* new SourceControlRepositoryError({
+                provider: SourceControlProviderKind.make("github"),
+                operation: "cloneRepository",
+                detail,
+                cause: new GitCommandError({
+                  operation: "clone",
+                  command: "git",
+                  cwd: baseDir,
+                  detail,
+                }),
+              });
+            }),
+        }),
+      );
+      yield* start.pipe(
+        Effect.provideService(Clock.Clock, {
+          ...clock,
+          sleep: (duration) =>
+            [2000, 4000, 8000].includes(Duration.toMillis(duration))
+              ? Effect.yieldNow
+              : clock.sleep(duration),
+        }),
+      );
+      const record = yield* vm.readRecord;
+      assert.equal(attempts, scenario === "offline" ? 4 : 2);
+      assert.equal(record.phase, scenario === "offline" ? "failed" : "ready");
+      assert.equal(record.source === "files", scenario === "denied");
+      assert.equal(
+        record.workspacePath,
+        scenario === "offline"
+          ? null
+          : (scenario === "denied" ? checkout : vm.checkout) + "/apps/web",
+      );
+    }).pipe(Effect.provide(layerTest)),
 );

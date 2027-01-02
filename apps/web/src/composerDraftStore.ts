@@ -18,6 +18,7 @@ import {
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
 import { holdsOnlySentContent, withHandOver } from "./boat/sentContent";
+import { saveDraftFile } from "./lib/voiceRecordingStore";
 import { base64Bytes } from "./lib/base64";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -34,6 +35,7 @@ import {
 } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  beforeCloudChange,
   CloudDraft,
   cloudDraftAfterChange,
   restoreCloudDraft,
@@ -357,17 +359,20 @@ export interface ComposerImageAttachment extends Omit<ChatImageAttachment, "prev
   file: File;
 }
 
+const PreviousUpload = Schema.Struct({ environmentId: EnvironmentId, attachmentId: Schema.String });
+
 export interface ComposerFileAttachment extends Omit<ChatFileAttachment, "previewUrl"> {
   file: File | null;
   uploadedAttachmentId?: string;
   uploadEnvironmentId?: EnvironmentId;
+  previousUpload?: typeof PreviousUpload.Type;
 }
 
 export function composerFileNeedsReattach(file: ComposerFileAttachment): boolean {
   return file.file === null && file.uploadedAttachmentId === undefined;
 }
 
-/** Strips upload ids another environment owns; local bytes re-upload, byte-less files need reattaching. */
+/** An upload on another machine can supply bytes, but cannot be sent here. */
 function clearStaleFileUploadMetadata(
   draft: ComposerThreadDraftState,
   environmentId: EnvironmentId | null,
@@ -383,6 +388,17 @@ function clearStaleFileUploadMetadata(
 
     changed = true;
     const nextFile = { ...file };
+    if (
+      draft.movedFromDraftKey &&
+      !file.file &&
+      file.uploadedAttachmentId &&
+      file.uploadEnvironmentId
+    ) {
+      nextFile.previousUpload = {
+        environmentId: file.uploadEnvironmentId,
+        attachmentId: file.uploadedAttachmentId,
+      };
+    }
     delete nextFile.uploadedAttachmentId;
     delete nextFile.uploadEnvironmentId;
     return nextFile;
@@ -410,6 +426,7 @@ export const PersistedComposerDraftFileAttachment = Schema.Struct({
   sizeBytes: Schema.Number,
   attachmentId: Schema.optionalKey(Schema.String),
   environmentId: Schema.optionalKey(EnvironmentId),
+  previousUpload: Schema.optionalKey(PreviousUpload),
   source: Schema.optional(PastedTextAttachmentSource),
 });
 export type PersistedComposerDraftFileAttachment = typeof PersistedComposerDraftFileAttachment.Type;
@@ -1866,7 +1883,7 @@ function createDraftThreadState(
   projectRef: ScopedProjectRef,
   threadId: ThreadId,
   logicalProjectKey: string,
-  existingThread: DraftThreadState | undefined,
+  storedThread: DraftThreadState | undefined,
   options?: {
     threadId?: ThreadId;
     branch?: string | null;
@@ -1883,6 +1900,8 @@ function createDraftThreadState(
     group?: ThreadGroup | null;
   },
 ): DraftThreadState {
+  const existingThread =
+    storedThread && beforeCloudChange(storedThread, { ...options, projectRef });
   const projectChanged =
     existingThread !== undefined &&
     (existingThread.environmentId !== projectRef.environmentId ||
@@ -2658,6 +2677,7 @@ export function partializeComposerDraftStoreState(
               mimeType: file.mimeType,
               sizeBytes: file.sizeBytes,
               ...(file.source ? { source: file.source } : {}),
+              ...(file.previousUpload && { previousUpload: file.previousUpload }),
               ...(file.uploadedAttachmentId && file.uploadEnvironmentId
                 ? {
                     attachmentId: file.uploadedAttachmentId,
@@ -2977,6 +2997,7 @@ function toHydratedThreadDraft(
       sizeBytes: file.sizeBytes,
       file: null,
       ...(file.source ? { source: file.source } : {}),
+      ...(file.previousUpload && { previousUpload: file.previousUpload }),
       ...(file.attachmentId !== undefined && file.environmentId !== undefined
         ? { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }
         : {}),
@@ -3283,10 +3304,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return;
           }
           set((state) => {
-            const existing = state.draftThreadsByThreadKey[threadKey];
-            if (!existing) {
+            const stored = state.draftThreadsByThreadKey[threadKey];
+            if (!stored) {
               return state;
             }
+            const existing = beforeCloudChange(stored, options);
             const nextProjectRef = options.projectRef ?? {
               environmentId: existing.environmentId,
               projectId: existing.projectId,
@@ -4046,7 +4068,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { addedIds: [], committedIds: [] };
           }
           let acceptedIds: string[] = [];
-          let committedIds: string[] = [];
+          let committedFiles: ComposerFileAttachment[] = [];
           const capacityRejections: ComposerFileAttachment[] = [];
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
@@ -4093,7 +4115,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             acceptedIds = accepted.map((file) => file.id);
             const committed = new Set([...accepted, ...replacements.values()]);
-            committedIds = files.filter((file) => committed.has(file)).map((file) => file.id);
+            committedFiles = files.filter((file) => committed.has(file));
             const retained = existing.files.map((file) => replacements.get(file.id) ?? file);
             const prompt =
               replacements.size === 0
@@ -4124,7 +4146,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             };
           });
           capacityRejections.forEach((file) => options?.onCapacityExceeded?.(file));
-          return { addedIds: acceptedIds, committedIds };
+          for (const { id, file } of committedFiles) {
+            if (file) saveDraftFile(id, file);
+          }
+          return { addedIds: acceptedIds, committedIds: committedFiles.map((file) => file.id) };
         },
         removeFile: (threadRef, fileId) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";

@@ -113,6 +113,10 @@ export function createBoatEnvironmentAtoms<R, E>(
       label: "environment-data:boat:set-agent-source",
       tag: BOAT_WS_METHODS.setAgentSource,
     }),
+    noteActivity: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:note-activity",
+      tag: BOAT_WS_METHODS.noteActivity,
+    }),
     startThreadVm: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:boat:start-thread-vm",
       tag: BOAT_WS_METHODS.startThreadVm,
@@ -187,6 +191,18 @@ export function createBoatEnvironmentAtoms<R, E>(
       label: "environment-data:boat:all-thread-copies",
       tag: BOAT_WS_METHODS.readThreadCopies,
       staleTimeMs: Number.POSITIVE_INFINITY,
+    }),
+    setCopySettlement: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:set-copy-settlement",
+      tag: BOAT_WS_METHODS.setCopySettlement,
+    }),
+    syncThreadStorage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:sync-thread-storage",
+      tag: BOAT_WS_METHODS.syncThreadStorage,
+    }),
+    readWorkChunk: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:boat:read-work-chunk",
+      tag: BOAT_WS_METHODS.readWorkChunk,
     }),
     deleteThreadCopy: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:boat:delete-thread-copy",

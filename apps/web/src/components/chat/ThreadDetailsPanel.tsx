@@ -60,6 +60,7 @@ interface ThreadDetailsPanelProps extends Pick<
   "anchor" | "handle"
 > {
   forceNewWorktree?: boolean;
+  hidesWorkspace?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   projectId: ProjectId;
@@ -167,6 +168,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     envLocked: props.envLocked,
     machineLocked: props.machineLocked ?? props.envLocked,
     forceNewWorktree: props.forceNewWorktree ?? false,
+    hidesWorkspace: props.hidesWorkspace ?? false,
     onComposerFocusRequest: props.onComposerFocusRequest,
     composerTarget: props.composerDraftTarget,
     ...(props.onCheckoutPullRequestRequest

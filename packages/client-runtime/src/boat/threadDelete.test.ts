@@ -283,6 +283,20 @@ describe("what goes with a cloud thread", () => {
     expect(hasLosses(lossesOfCopy({ ...copy, ...change }, seen, now))).toBe(asks);
   });
 
+  it("asks before deleting saved scratch work after the folder becomes empty", () => {
+    const savedAt = "2026-01-01T02:00:00.000Z";
+    for (const kept of [
+      { work: { ...clean, savedAt } },
+      { previousWork: { savedAt, sha256: "earlier" } },
+    ]) {
+      const scratch = { ...copy, source: "empty" as const, ...kept };
+      expect(hasLosses(lossesOfCopy(scratch, unseen, now))).toBe(true);
+      expect(hasLosses(lossesOfCopy({ ...scratch, disk: "expired" }, unseen, now))).toBe(true);
+      const live = { threadId: copy.threadId, otherThreads: 0, work: clean };
+      expect(hasLosses(lossesOfVm(live, 0, null, scratch))).toBe(true);
+    }
+  });
+
   it("takes the other threads from a VM that lost one, and that one's work from the copy", () => {
     const older = { ...copy, freshness: "older", work: saved } as const;
     const lost = lossesOfCopy(older, { ...unseen, isLost: true }, now);

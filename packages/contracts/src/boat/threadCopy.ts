@@ -52,7 +52,7 @@ export const BoatThreadWork = Schema.Struct({
   changedFiles: NonNegativeInt,
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
-  /** In a plain folder, the first few repositories whose files travel without their history. */
+  /** The first few repositories saved without history, including a shallow checkout at the root. */
   folderRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   /** What only the VM has. */
   leftOut: Schema.Array(
@@ -105,15 +105,37 @@ export type BoatThreadWork = typeof BoatThreadWork.Type;
 /** How many copies `boat.subscribeThreadCopies` lists. `boat.readThreadCopies` has all of them. */
 export const BOAT_LISTED_COPIES = 100;
 
+export const MAX_STORED_FILE_WORK_BYTES = 200 * 1024 * 1024;
+export const BoatStoredFile = Schema.Struct({
+  sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  savedAt: IsoDateTime,
+});
+export type BoatStoredFile = typeof BoatStoredFile.Type;
+
+export const BoatStorageOrigin = Schema.Struct({
+  owner: BoatStoredFile.fields.sha256,
+  sandboxId: Schema.String,
+  address: Schema.NullOr(Schema.String),
+});
+export type BoatStorageOrigin = typeof BoatStorageOrigin.Type;
+
 /**
  * This server's copy of a cloud thread, which its VM made before it stopped. Read it with the
  * `peerLinks.` calls that read a linked environment's thread. They wake nothing.
  */
 export const BoatThreadCopy = Schema.Struct({
+  origin: Schema.optionalKey(BoatStorageOrigin),
+  storageHost: Schema.optionalKey(EnvironmentId),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   /** The snapshot that `peerLinks.subscribeThread` sends has the same one, if it comes from this copy. */
   copyId: Schema.String,
+  isReadable: Schema.optionalKey(Schema.Boolean),
+  workPartial: Schema.optionalKey(Schema.Boolean),
+  previousConversation: Schema.optionalKey(BoatStoredFile),
+  previousWork: Schema.optionalKey(BoatStoredFile),
+  workHash: Schema.optionalKey(Schema.String),
+  diskKeptUntil: Schema.optionalKey(IsoDateTime),
   title: Schema.String,
   projectId: ProjectId,
   projectTitle: Schema.String,
@@ -202,10 +224,77 @@ export const BoatThreadCopy = Schema.Struct({
 });
 export type BoatThreadCopy = typeof BoatThreadCopy.Type;
 
+const ThreadRef = { environmentId: EnvironmentId, threadId: ThreadId };
+
+const SettlementFields = { copyId: Schema.optionalKey(Schema.String), settled: Schema.Boolean };
+export const BoatSetCopySettlement = Schema.Struct({ ...ThreadRef, ...SettlementFields });
+export type BoatSetCopySettlement = typeof BoatSetCopySettlement.Type;
+export const BoatCopySettlement = Schema.Struct({
+  threadId: ThreadId,
+  ...SettlementFields,
+  at: IsoDateTime,
+});
+
+export const BoatReadWorkChunk = Schema.Struct({
+  ...ThreadRef,
+  savedAt: IsoDateTime,
+  offset: NonNegativeInt,
+  kind: Schema.optionalKey(
+    Schema.Literals(["conversation", "work", "previousConversation", "previousWork"]),
+  ),
+  sha256: Schema.optionalKey(Schema.String),
+});
+export type BoatReadWorkChunk = typeof BoatReadWorkChunk.Type;
+export const BoatWorkChunk = Schema.Struct({
+  sha256: Schema.String,
+  bytes: NonNegativeInt,
+  data: Schema.String,
+});
+export type BoatWorkChunk = typeof BoatWorkChunk.Type;
+
+const StorageThread = { ...ThreadRef, origin: BoatStorageOrigin };
+export const BoatSyncStorage = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("probe") }),
+  Schema.Struct({
+    ...StorageThread,
+    kind: Schema.Literal("write"),
+    sha256: BoatStoredFile.fields.sha256,
+    offset: NonNegativeInt,
+    data: Schema.String.check(Schema.isMaxLength(700000)),
+  }),
+  Schema.Struct({
+    ...StorageThread,
+    kind: Schema.Literal("confirm"),
+    copy: BoatThreadCopy,
+    settlement: Schema.optionalKey(BoatCopySettlement),
+  }),
+  Schema.Struct({ ...StorageThread, kind: Schema.Literal("delete") }),
+  Schema.Struct({ ...StorageThread, kind: Schema.Literal("adopt"), storageHost: EnvironmentId }),
+  Schema.Struct({
+    ...StorageThread,
+    kind: Schema.Literal("settle"),
+    settlement: BoatCopySettlement,
+  }),
+]);
+export type BoatSyncStorage = typeof BoatSyncStorage.Type;
+export const BoatStorageReply = Schema.Struct({
+  owner: Schema.NullOr(Schema.String),
+  received: Schema.optionalKey(Schema.String),
+  /** Copies whose files could not be verified or whose corrected metadata is still on its way. */
+  pending: Schema.optionalKey(Schema.Array(EnvironmentId)),
+});
+export type BoatStorageReply = typeof BoatStorageReply.Type;
+
 export const BoatThreadCopies = Schema.Struct({
+  confirmedDeletions: Schema.optionalKey(Schema.Array(Schema.Struct(StorageThread))),
+  deleted: Schema.optionalKey(Schema.Array(Schema.Struct(ThreadRef))),
+  settlements: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ environmentId: EnvironmentId, ...BoatCopySettlement.fields })),
+  ),
   /** The newest first by `savedAt`. A subscription has `BOAT_LISTED_COPIES` at most. A `sent` one in `sends` can be the same thread. */
   copies: Schema.Array(BoatThreadCopy),
   copyCount: NonNegativeInt,
+  olderRevision: Schema.optionalKey(Schema.String),
   /**
    * When Boat last said what the VMs do, which `freshness` and `disk` depend on.
    * Null since the server started without an answer. An old time means that nobody knows by now.
@@ -235,6 +324,6 @@ export class BoatThreadCopyError extends Schema.TaggedError<BoatThreadCopyError>
   { environmentId: EnvironmentId, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "The copy of the cloud thread could not be deleted.";
+    return "The copy of the cloud thread could not be updated.";
   }
 }

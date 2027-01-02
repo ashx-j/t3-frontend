@@ -209,6 +209,33 @@ describe("BoatApi", () => {
     }).pipe(Effect.provide(boat.layer));
   });
 
+  it.effect("reads a spare’s pinned environment and rechecks its variables directly", () => {
+    const sandbox = {
+      id: "bx_spare",
+      state: "archived",
+      environmentId: "env-1",
+      environmentVersion: 4,
+      variables: ["MARKER"],
+    };
+    const boat = withBoat([() => json({ sandboxes: [sandbox] }), () => json({ sandbox })]);
+    return Effect.gen(function* () {
+      const api = yield* BoatApi.BoatApi;
+      const [spare] = yield* api.listSandboxes({ "t3.spare": "MARKER" }, "environmentId");
+      assert.strictEqual(spare?.environmentId, "env-1");
+      assert.strictEqual(spare?.environmentVersion, 4);
+      assert.deepStrictEqual((yield* api.getSandbox("bx_spare", "variables")).variables, [
+        "MARKER",
+      ]);
+      assert.deepStrictEqual(
+        boat.requests.map((request) => UrlParams.toString(request.urlParams)),
+        [
+          "limit=200&include=variables%2CdataExpiresAt%2CenvironmentId&label=t3.spare%3DMARKER",
+          "include=variables",
+        ],
+      );
+    }).pipe(Effect.provide(boat.layer));
+  });
+
   it.effect("keeps the key and variables out of errors, logs and spans", () => {
     const seen: Array<unknown> = [];
     const spans: Array<Tracer.NativeSpan> = [];

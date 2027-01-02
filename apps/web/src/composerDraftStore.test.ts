@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -1682,6 +1683,56 @@ it("takes an unsent draft along when its thread moves to another machine", async
   await Promise.resolve();
   expect(getPreparingComposerImages(composerTargetKey(here))).toEqual([]);
   expect(getPreparingComposerImages(composerTargetKey(there))).toEqual([preparing]);
+});
+
+it("returns only unsent edits and attachments when a Cloud continuation is deleted", async () => {
+  vi.resetModules();
+  onTestFinished(() => {
+    vi.resetModules();
+  });
+  const original = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("original"));
+  const cloud = scopeThreadRef(EnvironmentId.make("cloud"), ThreadId.make("continuation"));
+  // The starter has already dropped the move after losing the VM.
+  const { setLocalStorageItem } = await import("./hooks/useLocalStorage");
+  setLocalStorageItem(
+    "t3code:cloud-draft-origins:v1",
+    [[scopedThreadKey(cloud), { original, projectId: ProjectId.make("project") }]],
+    Schema.Unknown,
+  );
+  const { useComposerDraftStore: drafts, clearComposerDraftsEnvironment: forgetVm } =
+    await import("./composerDraftStore");
+  const { restoreDraftOnDelete } = await import("./boat/takeBack");
+  const store = drafts.getState();
+  store.setPrompt(original, "First draft");
+  store.moveComposerContent(original, cloud);
+  const restore = restoreDraftOnDelete(cloud);
+  expect(restore).toBeDefined();
+  expect(store.getComposerDraft(cloud)?.prompt).toBe("First draft");
+  store.clearComposerContent(cloud);
+  restore?.();
+  expect(store.getComposerDraft(original)).toBeNull();
+
+  const image = makeImage({ id: "image", previewUrl: "blob:shot" });
+  const file = makeFile("report");
+  store.setPrompt(cloud, "Edited in Cloud");
+  store.addImage(cloud, image);
+  store.addFiles(cloud, [file]);
+  store.setFileUpload(cloud, file.id, cloud.environmentId, "vm-only");
+  restoreDraftOnDelete(cloud)?.();
+  forgetVm(cloud.environmentId);
+  expect(store.getComposerDraft(original)).toMatchObject({
+    prompt: "Edited in Cloud",
+    images: [image],
+    files: [file],
+  });
+  expect(store.getComposerDraft(original)?.files[0]?.uploadedAttachmentId).toBeUndefined();
+
+  store.setPrompt(cloud, "Another edit");
+  store.addFiles(cloud, [makeFile("second")]);
+  const separate = restoreDraftOnDelete(cloud)?.();
+  expect(store.getComposerDraft(original)?.prompt).toBe("Edited in Cloud");
+  expect(separate && store.getComposerDraft(separate)?.prompt).toBe("Another edit");
+  expect(separate && store.getDraftSession(separate)?.environmentId).toBe(original.environmentId);
 });
 
 describe("composerDraftStore draft promotion", () => {

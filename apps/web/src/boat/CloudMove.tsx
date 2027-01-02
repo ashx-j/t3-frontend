@@ -16,7 +16,11 @@ import {
   isMovingToCloud,
   selectMoveHost,
 } from "@t3tools/client-runtime/boat/thread-move";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeThreadRef,
+  scopeProjectRef,
+} from "@t3tools/client-runtime/environment";
 import type { HandoffRequestItem } from "@t3tools/client-runtime/handoff-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
@@ -31,7 +35,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CloudIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   ComposerBannerStack,
@@ -63,16 +67,17 @@ import {
   UnfinishedMerge,
 } from "./CloudLocalWork";
 import {
-  isStartingMoveAtom,
   offersCloud,
+  prepareCloudMove,
   remindWhenReady,
   startCloudMove,
+  startingMoveAtom,
   threadMoves,
 } from "./cloudMoveActions";
 import { useHostSetup } from "./CloudSetup";
+import { SetupDialog, type SetupRequest } from "./SetupDialog";
 import { projectStatus } from "./localWork";
 import { cloudHostsAtom } from "./pickCloud";
-import { useSendProgress } from "./useCloudSend";
 
 /** What the thread's own folder has that GitHub lacks. */
 function useThreadWork(thread: EnvironmentThreadShell | null, project: EnvironmentProject | null) {
@@ -131,7 +136,7 @@ function useThreadWork(thread: EnvironmentThreadShell | null, project: Environme
 }
 
 const cloudDescription = msg(
-  "The thread continues in Cloud. This one settles once Cloud has everything, and a new message brings it back.",
+  "The thread continues in Cloud. If you delete the cloud thread, the original reappears.",
 );
 
 export function useCloudHandoff(
@@ -166,6 +171,7 @@ export function WorkingThreadNotice() {
 export function useCloudMove(
   threadRef: ScopedThreadRef,
   close: () => void,
+  selected: boolean,
   initialCard?: CloudHandoff,
 ) {
   const [card, setCard] = useState(initialCard);
@@ -201,10 +207,28 @@ export function useCloudMove(
         card,
       );
   };
-  const setup = useHostSetup(host, step, () => {
+  const [guide, setGuide] = useState<SetupRequest | null>(null);
+  const onOpenProviders = () => {
     remind();
     close();
-  });
+  };
+  const setup = useHostSetup(
+    host,
+    step,
+    () => {
+      if (!thread) return;
+      setGuide({
+        starter: host?.environmentId ?? null,
+        move: {
+          source: scopeProjectRef(environmentId, thread.projectId),
+          scratch: source === "empty",
+          files: source === "files",
+          onOpenProviders,
+        },
+      });
+    },
+    onOpenProviders,
+  );
   const { commits, work, isRepo } = useThreadWork(thread, project);
   const agent = useAtomValue(environmentPresentations.providersByEnvironmentAtom, (providers) =>
     providers
@@ -214,11 +238,36 @@ export function useCloudMove(
   const [takesChanges, setTakesChanges] = useState(true);
   const [picked, setPicked] = useState<ModelSelection | null>(null);
   const hasOtherMove = useAtomValue(threadMoves.uncertainAtom(scopedThreadKey(threadRef)));
-  const isStarting = useAtomValue(isStartingMoveAtom(scopedThreadKey(threadRef)));
+  const isStarting = useAtomValue(startingMoveAtom(scopedThreadKey(threadRef))) !== null;
   const [waiting, setWaiting] = useState<((current: EnvironmentThreadShell | null) => void) | null>(
     null,
   );
   const isIdle = thread !== null && threadCanMoveNow(thread);
+  const prepared = useRef<ReturnType<typeof prepareCloudMove>>(undefined);
+  const startOnPick = host?.vmStartup === "select" && host.canDelete ? host.environmentId : null;
+  const starter =
+    startOnPick &&
+    thread &&
+    offersCloud(thread) &&
+    step === "ready" &&
+    !hasOtherMove &&
+    !isStarting &&
+    !cloudMovePromptTooLong(card) &&
+    (isIdle || card?.id)
+      ? startOnPick
+      : null;
+  const onSelect = () => {
+    if (starter && source && host && thread && !prepared.current)
+      prepared.current = prepareCloudMove(thread, starter, card, host.startsWithFiles);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard the reservation when the selected destination changes or closes
+  useEffect(() => {
+    if (!selected || !starter || !source) return;
+    return () => {
+      prepared.current?.discard();
+      prepared.current = undefined;
+    };
+  }, [selected, starter, source]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server reports when the asking turn ends, closing the dialog cancels the wait
   useEffect(() => {
     waiting?.(thread);
@@ -238,16 +287,21 @@ export function useCloudMove(
 
   const move = async (idle: EnvironmentThreadShell) => {
     if (!host || !selection) return;
+    const vm = prepared.current;
+    prepared.current = undefined;
     if (!card) close();
     setRetryError(null);
     const starterId = host.environmentId;
-    const error = await startCloudMove({
-      thread: idle,
-      starterId,
-      card,
-      includeUncommitted,
-      modelSelection: selection,
-    });
+    const error = await startCloudMove(
+      {
+        thread: idle,
+        starterId,
+        card,
+        includeUncommitted,
+        modelSelection: selection,
+      },
+      vm,
+    );
     if (error && "retry" in error) {
       setCard(error.retry);
       setRetryError(
@@ -384,14 +438,20 @@ export function useCloudMove(
     </div>
   );
   return {
-    label: gt`Cloud`,
+    onSelect,
+    label: startOnPick ? gt`Cloud · Starts a VM` : gt`Cloud`,
     description: m(cloudDescription),
     moveLabel: retryError
       ? gt`Try again`
       : card?.id && !isIdle
         ? gt`Move after this turn`
         : gt`Move to Cloud`,
-    panel,
+    panel: (
+      <>
+        {panel}
+        {guide && <SetupDialog request={guide} close={() => setGuide(null)} />}
+      </>
+    ),
     /** Null while something is missing. */
     move:
       !waiting &&
@@ -408,8 +468,11 @@ export function useCloudMove(
   };
 }
 
-/** Where the thread went or is going, for the page of the original. */
-export function useCloudMoveBanner(threadRef: ScopedThreadRef): ComposerBannerStackItem | null {
+/** Where the thread went, for the page of an original that went on here as well. */
+export function useCloudMoveBanner(
+  threadRef: ScopedThreadRef,
+  shell: EnvironmentThreadShell | null | undefined,
+): ComposerBannerStackItem | null {
   const gt = useGT();
   const navigate = useNavigate();
   const threadKey = scopedThreadKey(threadRef);
@@ -418,20 +481,8 @@ export function useCloudMoveBanner(threadRef: ScopedThreadRef): ComposerBannerSt
     threadMoves.wentOnAtom,
     (moves) => move !== null && moves.has(move.original.handoffId),
   );
-  const isStarting = useAtomValue(isStartingMoveAtom(threadKey));
-  const isUnderWay = isMovingToCloud(move);
-  const progress = useSendProgress(
-    isUnderWay && move?.send ? { hostId: move.hostId, send: move.send } : null,
-  );
-  if (isStarting && !isUnderWay) {
-    return {
-      id: "cloud-move",
-      variant: "info",
-      icon: <Spinner size="xs" aria-hidden />,
-      title: gt`Moving to Cloud`,
-    };
-  }
-  if (move === null) return null;
+  if (move === null || isMovingToCloud(move) || shell?.handoff?.state === "departed") return null;
+  if (!wentOn) return null;
   const open = (
     <Button
       size="xs"
@@ -447,14 +498,11 @@ export function useCloudMoveBanner(threadRef: ScopedThreadRef): ComposerBannerSt
       <ArrowUpRightIcon />
     </Button>
   );
-  if (progress) return { ...progress.item, id: "cloud-move" };
   return {
     id: "cloud-move",
     variant: "info",
     icon: <CloudIcon />,
-    title: wentOn
-      ? gt`This thread continues here and in Cloud`
-      : gt`This thread continues in Cloud`,
+    title: gt`This thread continues here and in Cloud`,
     actions: open,
   };
 }

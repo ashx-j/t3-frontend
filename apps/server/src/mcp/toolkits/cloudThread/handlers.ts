@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import * as AgentSettings from "../../../boat/AgentSettings.ts";
 import * as BoatTemplateVm from "../../../boat/BoatTemplateVm.ts";
 import * as BoatThreadSends from "../../../boat/BoatThreadSends.ts";
 import * as ThreadDelivery from "../../../boat/ThreadDelivery.ts";
@@ -140,6 +141,15 @@ const handlers = {
           message:
             "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
         });
+      }
+      if (input.modelSelection !== undefined) {
+        const { instanceId } = input.modelSelection;
+        const valid = AgentSettings.validInstancesInstead(instanceId, yield* registry.getProviders);
+        if (valid !== null) {
+          return yield* invalid(
+            `Provider instance ${instanceId} is not registered. A cloud thread can use ${valid.join(", ")}.`,
+          );
+        }
       }
       // Without a worktree of its own, the caller works in the project's folder, the default.
       const inWorktree =

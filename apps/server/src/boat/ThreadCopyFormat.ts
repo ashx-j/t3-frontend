@@ -33,7 +33,7 @@ export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 const OptionalTime = ForwardCompatibleOptional(Schema.NullOr(Schema.DateTimeUtcFromString));
 
 export const ThreadCopyFile = Schema.Struct({
-  /** `conversation`, or `work` for a Git bundle with the ref `BUNDLE_REF`. Ignore others. */
+  /** `conversation`, or `work` for a Git bundle with one thread ref. Ignore others. */
   kind: Schema.String,
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,99}$/)),
   bytes: NonNegativeInt,

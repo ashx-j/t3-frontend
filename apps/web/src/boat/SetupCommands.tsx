@@ -18,7 +18,10 @@ const EXAMPLE = `sudo apt-get update && sudo apt-get install -y ripgrep
 curl -LsSf https://astral.sh/uv/install.sh | sh`;
 
 /** The field with the commands, for its row and for the button that runs them. */
-export function useSetupCommands({ environmentId, label, serverConfig }: EnvironmentPresentation) {
+export function useSetupCommands(
+  { environmentId, label, serverConfig }: EnvironmentPresentation,
+  onSavingChange?: (saving: boolean) => void,
+) {
   const gt = useGT();
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   // The commands run next to the user's sign-ins, so they need the right to run agents too.
@@ -45,7 +48,9 @@ export function useSetupCommands({ environmentId, label, serverConfig }: Environ
   /** Whether the server has what the field shows. */
   const save = async () => {
     if (draft === null) return true;
+    onSavingChange?.(true);
     const isSaved = await saveLatest(draft.trim(), saved);
+    onSavingChange?.(false);
     if (isSaved) {
       setFailed(false);
       // Unless the user went on typing.

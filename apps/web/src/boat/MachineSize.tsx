@@ -25,8 +25,10 @@ const MANAGED_PATHS = ["boat.machineSize"];
 /** Picks the machine that new cloud threads run on. */
 export function MachineSizeRow({
   environment: { environmentId, label, serverConfig },
+  onSavingChange,
 }: {
   readonly environment: EnvironmentPresentation;
+  readonly onSavingChange?: ((saving: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -46,6 +48,7 @@ export function MachineSizeRow({
 
   const save = async (machineSize: BoatMachineSize) => {
     setSaving(machineSize);
+    onSavingChange?.(true);
     setFailed(false);
     const result = await updateSettings({
       environmentId,
@@ -53,6 +56,7 @@ export function MachineSizeRow({
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) setFailed(true);
     setSaving(null);
+    onSavingChange?.(false);
   };
 
   return (

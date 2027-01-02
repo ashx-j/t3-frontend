@@ -178,6 +178,7 @@ vi.mock("../components/Sidebar.logic", () => ({
   getFallbackThreadIdAfterDelete: () => null,
   pinOrderKeyBetween: () => "a",
 }));
+vi.mock("../boat/takeBack", () => ({ restoreDraftOnDelete: vi.fn() }));
 vi.mock("../composerDraftStore", () => ({
   useComposerDraftStore: (select: (store: unknown) => unknown) =>
     select({

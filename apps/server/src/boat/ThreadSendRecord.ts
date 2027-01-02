@@ -80,6 +80,7 @@ export const ThreadSendRecord = Schema.Struct({
       driver: Schema.NullOr(Schema.String),
       /** Whether the launch has left for the VM, which may have it since. */
       launched: Schema.Boolean,
+      fileFallback: Schema.optionalKey(Schema.Literals(["snapshot", "github-branch"])),
       transfer: Schema.optionalKey(
         Schema.Struct({
           token: Schema.String,

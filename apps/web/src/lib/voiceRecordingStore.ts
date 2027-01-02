@@ -1,9 +1,4 @@
-import { readStoredComposerDrafts, useComposerDraftStore } from "../composerDraftStore";
-import { usePromptStashStore } from "../promptStashStore";
-
-// The server deletes pending uploads after a day, and an in-app recording has no original file
-// to attach again, so its bytes stay here (too large for the localStorage drafts) until
-// no draft or stashed prompt names it.
+// Browser file handles do not survive a reload, and each server can only use its own uploads.
 const DATABASE_NAME = "t3code:voice-recordings";
 const STORE_NAME = "recordings";
 // Another tab may have saved a recording its draft has not persisted yet.
@@ -55,7 +50,9 @@ async function withStore<A>(
 
 const draftFileKey = (id: string) => `draft/${id}`;
 
-function referencedFileKeys(): Set<string> {
+async function referencedFileKeys() {
+  const { readStoredComposerDrafts, useComposerDraftStore } = await import("../composerDraftStore");
+  const { usePromptStashStore } = await import("../promptStashStore");
   const names = new Set<string>();
   const keep = (file: { readonly name: string; readonly id: string }) => {
     names.add(file.name);
@@ -75,7 +72,7 @@ function referencedFileKeys(): Set<string> {
 }
 
 async function pruneRecordings(now: number): Promise<void> {
-  const keep = referencedFileKeys();
+  const keep = await referencedFileKeys();
   await withStore("readwrite", (store) => {
     const request = store.openCursor();
     request.addEventListener("success", () => {
@@ -95,7 +92,7 @@ export function saveVoiceRecording(file: File): void {
   saveFile(file.name, file);
 }
 
-/** A file attached before the machine is ready has no server upload to restore after a reload. */
+/** A later move can need the original bytes even after the upload finished. */
 export function saveDraftFile(id: string, file: File): void {
   saveFile(draftFileKey(id), file);
 }

@@ -109,6 +109,8 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { readThreadShell } from "../../state/entities";
+import { threadHandoffSendBlockReason } from "./ThreadHandoffBanner";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
@@ -453,6 +455,8 @@ export function useComposerSend(input: ComposerSendInput) {
     resetLocalDispatch,
     setThreadError,
   });
+  // The machine that starts the VM takes a cloud draft, so the project's machine can be offline.
+  const sendEnvironmentId = input.cloudSend?.starterId ?? environmentId;
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
@@ -556,6 +560,13 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
 
+    const handoffBlock =
+      activeThread && isServerThread
+        ? threadHandoffSendBlockReason(
+            readThreadShell(scopeThreadRef(environmentId, activeThread.id)),
+            m,
+          )
+        : null;
     const notifyDirectAnnotationAttached = () => {
       if (!directAnnotation) return;
       toastManager.add(
@@ -569,8 +580,9 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     };
     if (
-      !readCanOperateThreads(environmentId) ||
+      !readCanOperateThreads(sendEnvironmentId) ||
       !activeThread ||
+      handoffBlock !== null ||
       // Saving a queued edit is fine; steering or restarting with it starts a turn.
       (input.workspaceMissing &&
         (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
@@ -666,12 +678,11 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
-    const uploadEnvironmentId = input.cloudSend?.starterId ?? environmentId;
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
     ) =>
       startMessageUploads({
-        environmentId: uploadEnvironmentId,
+        environmentId: sendEnvironmentId,
         images: attachments,
         draftTarget: composerDraftTarget,
       });
@@ -1244,7 +1255,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const readLiveAttachmentCapabilities = () =>
-      liveAttachmentCapabilities(uploadEnvironmentId, composerFilesSnapshot, m);
+      liveAttachmentCapabilities(sendEnvironmentId, composerFilesSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets(
@@ -1324,7 +1335,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     if (
-      !readCanOperateThreads(environmentId) ||
+      !readCanOperateThreads(sendEnvironmentId) ||
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
       sendInFlightRef.current = false;
@@ -1527,12 +1538,12 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    const machineReady = awaitSleepingMachine(uploadEnvironmentId, () => {
+    const machineReady = awaitSleepingMachine(sendEnvironmentId, () => {
       if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
     });
     const turnAttachmentsPromise = machineReady.then(() =>
       prepareTurnAttachments({
-        environmentId: uploadEnvironmentId,
+        environmentId: sendEnvironmentId,
         attachments: composerAttachmentsSnapshot,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         draftTarget: composerDraftTarget,

@@ -80,7 +80,7 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
-import { environmentThreadShells, warmThread } from "../../state/threads.ts";
+import { environmentThreadShells, pendingCloudMoveAtom, warmThread } from "../../state/threads.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -1487,6 +1487,7 @@ function ThreadListRowView(props: ThreadRowData) {
       thread.archivedAt === null;
     const canContinueElsewhere =
       handoffPermitted &&
+      !appAtomRegistry.get(pendingCloudMoveAtom(thread.environmentId, thread.id)) &&
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";

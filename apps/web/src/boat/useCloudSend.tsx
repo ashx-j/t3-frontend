@@ -1,22 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
 import { asFiles, nextVmId } from "@t3tools/client-runtime/boat/cloud-draft";
-import { sentLocalWorkText } from "@t3tools/client-runtime/boat/local-work";
+import { startupTitle } from "@t3tools/client-runtime/boat/startup";
 import {
   type CloudThreadSend,
-  canRetryFromGitHub,
   fileSources,
+  isUnclaimed,
   needsGitHubAccess,
   lostSnapshot,
-  needsAgentSignIn,
-  needsCloudSettings,
   needsNewVm,
   retryCloudSend,
   threadSendFailureText,
   threadSendFailureTitle,
-  threadSendProgressText,
+  type SendActionKind,
+  sendActionLabel,
+  sendActions,
 } from "@t3tools/client-runtime/boat/thread-sends";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { BOAT_AGENTS_URL } from "@t3tools/client-runtime/state/boat";
+import {
+  BOAT_AGENTS_URL,
+  BOAT_BILLING_URL,
+  BOAT_SANDBOXES_URL,
+} from "@t3tools/client-runtime/state/boat";
 import {
   type AtomCommand,
   type AtomCommandResult,
@@ -26,21 +31,18 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { BOAT_GITHUB_URL } from "@t3tools/contracts/boat/threadVm";
-import type { BoatRetrySendInput } from "@t3tools/contracts/boat/threadSend";
+import type { BoatRetrySendInput, BoatThreadSendFailure } from "@t3tools/contracts/boat/threadSend";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useMessages } from "gt-react";
-import { CloudAlertIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { msg, useMessages } from "gt-react";
+import { ArrowUpRightIcon, XIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
-import type { ComposerBannerStackItem } from "../components/chat/ComposerBannerStack";
 import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { useComposerDraftStore } from "../composerDraftStore";
-import { saveDraftFile } from "../lib/voiceRecordingStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { boatEnvironment } from "../state/boat";
 import { useEnvironmentLabel } from "../state/environments";
@@ -48,37 +50,37 @@ import { cancelMove, isCancellingAtom, moveAgain } from "./cloudMoveActions";
 import { useEnvironmentsWithScope } from "../state/session";
 import { useProjects } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
-import { cloudProjectWithSettings } from "./pickCloud";
+import { cloudHostsAtom, cloudProjectWithSettings } from "./pickCloud";
 import { sendProjectFiles } from "./localWork";
 import { serverEnvironment } from "../state/server";
 import { sentThreads } from "../state/threads";
 import { waitForAtomValue } from "../state/waitForAtomValue";
 import { buildThreadRouteParams } from "../threadRoutes";
 import type { ChatMessage } from "../types";
+import { machineTime, startHandOver } from "./startups";
 import { isTakingBackAtom, takeBack } from "./takeBack";
 import { isCopyOnlyAtom, threadSends } from "./threadSends";
 import { useAgentFilesNotice } from "./useAgentFilesNotice";
 
 const LIST_TIMEOUT_MS = 5_000;
-const savedFiles = new WeakMap<File, string>();
 
 const run = <W, A, E>(command: AtomCommand<W, A, E>, input: W) =>
   runAtomCommand(appAtomRegistry, command, input, { reportFailure: false, reportDefect: false });
 
-function SendFromMachine({
-  entry,
-  disabled,
-  retry,
-}: {
-  readonly entry: CloudThreadSend;
-  readonly disabled: boolean;
-  readonly retry: (filesFrom: NonNullable<BoatRetrySendInput["filesFrom"]>) => void;
-}) {
-  const m = useMessages();
+const LINKS: Partial<Record<SendActionKind, string>> = {
+  "connect-github": BOAT_GITHUB_URL,
+  "agent-sign-in": BOAT_AGENTS_URL,
+  billing: BOAT_BILLING_URL,
+  sandboxes: BOAT_SANDBOXES_URL,
+};
+
+/** Where the files of a send come from when GitHub does not give them to the VM. */
+function useFileSources(entry: CloudThreadSend, isNeeded: boolean) {
   const projects = useProjects();
   const machines = useAtomValue(environmentPresentations.presentationsAtom);
   const read = useEnvironmentsWithScope(projects, AuthTerminalReadScope);
   const operate = useEnvironmentsWithScope(projects, AuthTerminalOperateScope);
+  if (!isNeeded) return { sources: [], needsPermission: false };
   const { sources, needsPermission } = fileSources(
     entry,
     projects,
@@ -89,61 +91,145 @@ function SendFromMachine({
     ),
     (id) => read.has(id) && operate.has(id),
   );
-  if (!sources.length)
-    return needsPermission ? (
-      <p>{m(msg("Connect with permission to use terminals."))}</p>
-    ) : (
-      <p>
-        <T>None of your connected machines has this project</T>
-      </p>
-    );
+  return {
+    needsPermission,
+    sources: sources.map((project) => {
+      const label = machines.get(project.environmentId)?.entry.target.label ?? project.title;
+      const isShared = sources.some(
+        ({ environmentId, id }) => environmentId === project.environmentId && id !== project.id,
+      );
+      return { project, machine: isShared ? `${label} · ${project.workspaceRoot}` : label };
+    }),
+  };
+}
+
+/** Why a send stopped and what the user can do about it, below the step that failed. */
+function SendFailure({
+  entry,
+  failure,
+  startsOver,
+  isRetrying,
+  retry,
+  takeBackSend,
+  children,
+}: {
+  readonly entry: CloudThreadSend;
+  readonly failure: BoatThreadSendFailure;
+  readonly startsOver: boolean;
+  readonly isRetrying: boolean;
+  readonly retry: (github?: boolean, filesFrom?: BoatRetrySendInput["filesFrom"]) => void;
+  readonly takeBackSend: () => void;
+  readonly children?: ReactNode;
+}) {
+  const m = useMessages();
+  const { send, hostId } = entry;
+  const { original, transfer, repositoryUrl } = send;
+  const isMove = original !== undefined;
+  const denied = needsGitHubAccess(failure) && !startsOver;
+  const noneCouldSend = isUnclaimed(failure);
+  const { needsPermission, ...files } = useFileSources(entry, denied || noneCouldSend);
+  // The starter takes another machine only for a send that waits for no files.
+  const sources = denied ? files.sources : [];
+  const starter = useEnvironmentLabel(hostId) ?? m(msg("your machine"));
+  const machine =
+    useEnvironmentLabel(transfer?.from ?? send.projectEnvironmentId ?? hostId) ?? starter;
+  const text = threadSendFailureText(failure, m, {
+    starter,
+    machine,
+    isMove,
+    repositoryUrl,
+    sources: sources.length > 0 ? "some" : needsPermission ? "no-permission" : "none",
+  });
+  const sendsAgain = transfer?.from !== undefined && transfer.phase !== "arrived" && !noneCouldSend;
+  const onClick: Partial<Record<SendActionKind, () => void>> = {
+    retry: () => retry(),
+    "move-again": () => void moveAgain(entry),
+    "take-back": takeBackSend,
+    "use-github": () => retry(true),
+  };
+  const agent = failure.reason === "agent-unavailable" ? failure.agent : null;
   return (
-    <>
-      <p>
-        {m(
-          msg(
-            "Or send the branch and its history from your machine. Ignored files and uncommitted changes to .env files stay behind.",
-          ),
-        )}
+    <div className="mt-0.5 mb-2 ml-8 flex flex-col items-start gap-2" role="alert">
+      <p className="max-w-prose text-muted-foreground text-sm leading-relaxed wrap-anywhere">
+        {text}
+        {sendsAgain ? ` ${m(msg("Trying again sends the files as they are then."))}` : null}
       </p>
-      <div className="flex flex-wrap justify-end gap-1">
-        {sources.map((project) => {
-          const { id, environmentId } = project;
-          const label = machines.get(environmentId)?.entry.target.label ?? project.title;
-          const machine = sources.some(
-            (other) => other.environmentId === environmentId && other.id !== id,
-          )
-            ? `${label} · ${project.workspaceRoot}`
-            : label;
-          return (
+      <div className="flex max-w-full flex-wrap gap-1.5">
+        {sources.map(({ project, machine }, index) => (
+          <Button
+            key={project.environmentId + project.id}
+            size="xs-multiline"
+            className="max-w-full"
+            variant={index === 0 ? "outline" : "ghost"}
+            disabled={isRetrying}
+            onClick={() =>
+              retry(false, {
+                projectId: project.id,
+                ...(hostId !== project.environmentId && {
+                  project: asFiles(cloudProjectWithSettings(project)),
+                }),
+              })
+            }
+          >
+            <span className="min-w-0 whitespace-normal wrap-anywhere">
+              {m(msg`Send from ${{ machine }}`)}
+            </span>
+          </Button>
+        ))}
+        {sendActions(send, failure, startsOver).map((kind, index) => {
+          const label = sendActionLabel(kind, { isMove, agent }, m);
+          const variant = index === 0 && sources.length === 0 ? "outline" : "ghost";
+          const url = LINKS[kind];
+          return url ? (
             <Button
-              key={environmentId + id}
-              size="xs-multiline"
-              className="max-w-full"
-              variant="outline"
-              disabled={disabled}
-              onClick={() =>
-                retry({
-                  projectId: id,
-                  ...(entry.hostId !== environmentId && {
-                    project: asFiles(cloudProjectWithSettings(project)),
-                  }),
-                })
-              }
+              key={kind}
+              size="xs"
+              variant={variant}
+              render={<a href={url} target="_blank" rel="noreferrer noopener" />}
             >
-              <span className="min-w-0 whitespace-normal wrap-anywhere">
-                {m(msg`Send from ${{ machine }}`)}
-              </span>
+              {label}
+              <ArrowUpRightIcon />
+            </Button>
+          ) : kind === "cloud-settings" ? (
+            <Button
+              key={kind}
+              size="xs"
+              variant={variant}
+              render={<Link to="/settings/cloud" search={{ machine: hostId }} />}
+            >
+              {label}
+            </Button>
+          ) : (
+            <Button
+              key={kind}
+              size="xs"
+              variant={variant}
+              disabled={isRetrying}
+              onClick={onClick[kind]}
+            >
+              {label}
             </Button>
           );
         })}
+        {children}
       </div>
-    </>
+    </div>
   );
 }
 
-/** How a message or a moved thread gets to its VM, with a way to try again or to take it back. */
-export function useSendProgress(entry: CloudThreadSend | null) {
+export interface SendControls {
+  /** In one line, for the composer that cannot send yet. */
+  readonly summary: string;
+  readonly failure: { readonly title: string; readonly content: ReactNode } | null;
+  /** What goes below the steps while nothing has failed. */
+  readonly actions: ReactNode;
+}
+
+/** The way to stop a send or a move, or to go on after it failed. `children` are more buttons. */
+export function useSendControls(
+  entry: CloudThreadSend | null,
+  children?: ReactNode,
+): SendControls | null {
   const m = useMessages();
   const [isRetrying, setIsRetrying] = useState(false);
   const isTakingBack = useAtomValue(isTakingBackAtom(entry?.send.environmentId ?? null));
@@ -152,19 +238,21 @@ export function useSendProgress(entry: CloudThreadSend | null) {
     threadSends.deletedAtom,
     (ids) => entry !== null && ids.includes(entry.send.threadId),
   );
-  const machine = useEnvironmentLabel(
-    entry?.send.transfer ? (entry.send.transfer.from ?? entry.hostId) : null,
+  const removed = useAtomValue(
+    threadSends.removedAtom,
+    (keys) =>
+      entry !== null &&
+      keys.has(
+        scopedThreadKey({ environmentId: entry.send.environmentId, threadId: entry.send.threadId }),
+      ),
   );
   if (entry === null) return null;
   const { send, hostId } = entry;
-  const { environmentId, threadId, state, transfer } = send;
+  const { environmentId, threadId, state } = send;
   const failure = state.phase === "failed" ? state.failure : null;
   const isMove = send.original !== undefined;
-  const isEnding = isTakingBack || isCancelling;
-  const transferring = transfer?.from !== undefined && transfer.phase !== "arrived";
-  const startsOver = failure && (lostSnapshot(failure) || (isMove && wasDeleted));
-  const denied = failure && needsGitHubAccess(failure);
-  const canUseGitHub = !startsOver && canRetryFromGitHub(send);
+  const startsOver =
+    failure !== null && (lostSnapshot(failure) || (isMove && (wasDeleted || removed)));
 
   const showError = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
@@ -180,7 +268,28 @@ export function useSendProgress(entry: CloudThreadSend | null) {
   const retry = async (github = false, filesFrom?: BoatRetrySendInput["filesFrom"]) => {
     if (failure === null) return;
     setIsRetrying(true);
-    const newVm = needsNewVm(failure) ? nextVmId(environmentId) : undefined;
+    const local = filesFrom && !filesFrom.project && needsNewVm(failure) ? filesFrom : null;
+    const host =
+      local &&
+      appAtomRegistry
+        .get(cloudHostsAtom)({ environmentId: hostId, projectId: local.projectId })
+        .find((next) => next.environmentId === hostId);
+    const starterPicksVm = host?.startsWithFiles && host.canDelete && host.canSend;
+    const newVm = !starterPicksVm && needsNewVm(failure) ? nextVmId(environmentId) : undefined;
+    if (newVm) {
+      startHandOver(newVm, {
+        id: send.original?.handoffId ?? threadId,
+        title: null,
+        starterId: hostId,
+        startedAt: machineTime(hostId),
+        isMove,
+        source: send.source ?? "github",
+        repositoryUrl: send.repositoryUrl ?? null,
+        packs: null,
+        filesFrom: null,
+        isPacking: false,
+      });
+    }
     const error = await retryCloudSend({
       send,
       github,
@@ -218,106 +327,77 @@ export function useSendProgress(entry: CloudThreadSend | null) {
     setIsRetrying(false);
   };
 
-  const progress = isTakingBack
-    ? m(msg("Taking the message back"))
-    : isCancelling
-      ? m(msg("Cancelling the move"))
-      : threadSendProgressText(send, machine ?? send.projectTitle ?? "", m);
-  const takeBackButton = (
-    <Button
-      size="xs"
-      variant="ghost"
-      disabled={isRetrying}
-      onClick={() => (isMove ? void cancelMove(entry) : takeBack(entry))}
-    >
-      {isMove
-        ? m(msg("Cancel move"))
-        : failure === null
-          ? m(msg("Cancel"))
-          : m(msg("Edit message"))}
+  const takeBackSend = () => (isMove ? void cancelMove(entry) : takeBack(entry));
+  if (isTakingBack || isCancelling) {
+    const summary = isTakingBack
+      ? m(msg("Taking the message back"))
+      : m(msg("Cancelling the move"));
+    return {
+      summary,
+      failure: null,
+      actions: (
+        <span
+          className="flex h-6 items-center gap-1.5 px-2 text-muted-foreground text-xs"
+          aria-live="polite"
+        >
+          <Spinner size="xs" aria-hidden />
+          {summary}
+        </span>
+      ),
+    };
+  }
+  if (failure !== null) {
+    const title = threadSendFailureTitle(failure, m, isMove);
+    return {
+      summary: title,
+      failure: {
+        title,
+        content: (
+          <SendFailure
+            entry={entry}
+            failure={failure}
+            startsOver={startsOver}
+            isRetrying={isRetrying}
+            retry={(github, filesFrom) => void retry(github, filesFrom)}
+            takeBackSend={takeBackSend}
+          >
+            {children}
+          </SendFailure>
+        ),
+      },
+      actions: null,
+    };
+  }
+  return {
+    summary: startupTitle({ isMove, state }, m),
+    failure: null,
+    // The message is on the VM by then, so nothing can take it back.
+    actions:
+      state.phase === "sent" ? null : (
+        <>
+          <CancelStartup
+            label={isMove ? m(msg("Cancel move")) : m(msg("Cancel"))}
+            onClick={takeBackSend}
+          />
+          {children}
+        </>
+      ),
+  };
+}
+
+export function CancelStartup({
+  label,
+  onClick,
+}: {
+  readonly label: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Button size="xs" variant="ghost-muted" onClick={onClick}>
+      <XIcon aria-hidden />
+      {label}
     </Button>
   );
-  const failureActions = failure ? (
-    <>
-      {needsCloudSettings(failure) ? (
-        <Button size="xs" variant="ghost" render={<Link to="/settings/cloud" />}>
-          {m(msg("Open Cloud settings"))}
-        </Button>
-      ) : null}
-      {needsAgentSignIn(failure) ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          render={<a href={BOAT_AGENTS_URL} target="_blank" rel="noreferrer noopener" />}
-        >
-          {m(msg("Open Boat"))}
-        </Button>
-      ) : null}
-      {takeBackButton}
-      {denied ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          render={<a href={BOAT_GITHUB_URL} target="_blank" rel="noreferrer noopener" />}
-        >
-          {m(msg("Give Boat access"))}
-        </Button>
-      ) : null}
-      {canUseGitHub ? (
-        <Button size="xs" variant="ghost" disabled={isRetrying} onClick={() => void retry(true)}>
-          {m(msg("Use GitHub branch"))}
-        </Button>
-      ) : null}
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={isRetrying}
-        onClick={() => void (startsOver ? moveAgain(entry) : retry())}
-      >
-        {startsOver ? m(msg("Move again")) : m(msg("Try again"))}
-      </Button>
-    </>
-  ) : null;
-  const title = failure && threadSendFailureTitle(failure, m, isMove);
-  const item: ComposerBannerStackItem =
-    failure === null || isEnding
-      ? {
-          id: "cloud-send",
-          variant: "info",
-          icon: <Spinner size="xs" aria-hidden="true" />,
-          title: <span aria-live="polite">{progress}</span>,
-          description:
-            send.localWork && !isEnding ? sentLocalWorkText(send.localWork, isMove, m) : undefined,
-          actions: isEnding ? null : takeBackButton,
-        }
-      : {
-          id: "cloud-send",
-          variant: "error",
-          icon: <CloudAlertIcon />,
-          title,
-          description: transferring || denied ? null : threadSendFailureText(failure, m, isMove),
-          children:
-            transferring || denied ? (
-              <div className="space-y-2 px-3 pb-2 text-xs leading-relaxed wrap-anywhere">
-                <p>
-                  {threadSendFailureText(failure, m, isMove)}
-                  {isMove || denied
-                    ? null
-                    : ` ${m(msg("Trying again sends the files as they are then."))}`}
-                </p>
-                <div className="flex flex-wrap justify-end gap-1">{failureActions}</div>
-                {denied && !startsOver ? (
-                  <SendFromMachine
-                    entry={entry}
-                    disabled={isRetrying}
-                    retry={(source) => void retry(false, source)}
-                  />
-                ) : null}
-              </div>
-            ) : null,
-          actions: transferring || denied ? null : failureActions,
-        };
-  return { item, summary: isEnding || title === null ? progress : title };
 }
 
 /** What a cloud thread shows while the user's machine still keeps its first message. */
@@ -342,43 +422,20 @@ export function useCloudSend(threadRef: ScopedThreadRef) {
     serverEnvironment.configValueAtom(environmentId),
     (config) => config !== null,
   );
-  const progress = useSendProgress(entry);
   const isUnsent = standsIn && entry?.send.state.phase !== "sent";
   const original = entry?.send.original;
-  const files = useComposerDraftStore((state) =>
-    original && entry.send.state.phase !== "sent"
-      ? state.getComposerDraft(threadRef)?.files
-      : undefined,
+  const controls = useSendControls(
+    entry,
+    original ? (
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(original)} />}
+      >
+        {m(msg("Open original thread"))}
+      </Button>
+    ) : null,
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep file bytes until the VM confirms the continuation, even if it already lists the thread.
-  useEffect(() => {
-    for (const { id, file } of files ?? []) {
-      if (!file || savedFiles.get(file) === id) continue;
-      savedFiles.set(file, id);
-      saveDraftFile(id, file);
-    }
-  }, [files]);
-  const bannerItem =
-    progress && original
-      ? {
-          ...progress.item,
-          actions: (
-            <>
-              <Button
-                size="xs"
-                variant="ghost"
-                render={
-                  <Link to="/$environmentId/$threadId" params={buildThreadRouteParams(original)} />
-                }
-              >
-                {m(msg("Open original thread"))}
-              </Button>
-              {progress.item.actions}
-            </>
-          ),
-        }
-      : (progress?.item ?? null);
-
   const message: ChatMessage | null =
     start?.threadId === threadId
       ? {
@@ -408,10 +465,10 @@ export function useCloudSend(threadRef: ScopedThreadRef) {
     isCopyOnly,
     /** The message, for a page that did not send it itself. */
     message,
-    bannerItem: isUnsent ? bannerItem : null,
+    controls,
     /** Null once the VM lists the thread. Until then a second message stays in the composer. */
     sendBlockReason:
-      !standsIn || hasCopy ? null : (progress?.summary ?? m(msg("Connecting to Cloud"))),
+      !standsIn || hasCopy ? null : (controls?.summary ?? m(msg("Connecting to Cloud"))),
     /** Whose agents and settings to show, because a VM without a connection has not named its own. */
     configEnvironmentId: hostId !== null && !hasConfig ? hostId : environmentId,
   };

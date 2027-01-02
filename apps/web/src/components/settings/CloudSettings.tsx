@@ -14,7 +14,7 @@ import {
 import { settingSecretSources } from "@t3tools/client-runtime/secret-request";
 import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { BoatAccount } from "@t3tools/contracts/boat/account";
+import { BOAT_KEY_ACTIONS, type BoatAccount } from "@t3tools/contracts/boat/account";
 import type {
   BoatSetUpTemplateInput,
   BoatTemplate,
@@ -32,7 +32,10 @@ import { ExternalLinkIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { AgentFilesSettings } from "../../boat/AgentFilesSettings";
+import { CloudStorageSettings } from "../../boat/CloudStorageSettings";
+import { openCloudSetup } from "../../boat/SetupDialog";
 import { MachineSizeRow } from "../../boat/MachineSize";
+import { VmStartupRows } from "../../boat/VmStartup";
 import { FailedSetupCommand, SetupCommandsRow, useSetupCommands } from "../../boat/SetupCommands";
 import { boatEnvironment, refreshBoatAccount } from "../../state/boat";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -67,6 +70,7 @@ import { useSearchableSetting } from "./settingsSearch";
 const BOAT_KEY_PATHS = ["boat.apiKey"];
 
 export function CloudSettingsPanel() {
+  const gt = useGT();
   const setting = useSearchableSetting();
   const { environment, configPending } = useSettingsScope();
   const config = environment?.serverConfig;
@@ -88,7 +92,18 @@ export function CloudSettingsPanel() {
           template?.status === "ready" ? undefined : hasKey ? "cloud-threads" : "boat-account",
       }}
     >
-      <SettingsSection {...setting("boat-account")}>
+      <SettingsSection
+        {...setting("boat-account")}
+        headerAction={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => openCloudSetup({ starter: environment?.environmentId ?? null })}
+          >
+            {gt`Cloud setup`}
+          </Button>
+        }
+      >
         {environment?.connection.phase === "connected" && config ? (
           config.environment.capabilities.boat === true ? (
             <BoatAccountRows key={environment.environmentId} environment={environment} />
@@ -114,6 +129,9 @@ export function CloudSettingsPanel() {
           <CloudThreadsRows key={environment.environmentId} environment={environment} />
         </SettingsSection>
       ) : null}
+      {hasKey ? (
+        <CloudStorageSettings key={environment.environmentId} environment={environment} />
+      ) : null}
       {hasKey && template?.status === "ready" ? (
         <AgentFilesSettings
           key={environment.environmentId}
@@ -125,20 +143,37 @@ export function CloudSettingsPanel() {
   );
 }
 
-function CloudThreadsRows({ environment }: { readonly environment: EnvironmentPresentation }) {
-  const commands = useSetupCommands(environment);
+export function CloudThreadsRows({
+  environment,
+  onSavingChange,
+}: {
+  readonly onSavingChange?: (saving: boolean) => void;
+  readonly environment: EnvironmentPresentation;
+}) {
+  const guide = onSavingChange !== undefined;
+  const commands = useSetupCommands(environment, onSavingChange);
+  const setup = (
+    <CloudThreadsRow
+      environmentId={environment.environmentId}
+      saveCommands={commands.save}
+      onSavingChange={onSavingChange}
+    />
+  );
   return (
     <>
-      <CloudThreadsRow environmentId={environment.environmentId} saveCommands={commands.save} />
-      <MachineSizeRow environment={environment} />
+      {!guide && setup}
+      <MachineSizeRow environment={environment} onSavingChange={onSavingChange} />
+      {!guide && <VmStartupRows environment={environment} />}
       <SetupCommandsRow commands={commands} />
+      {guide && setup}
     </>
   );
 }
 
-export function useTemplateSetup(
+function useTemplateSetup(
   environmentId: EnvironmentId,
-  saveCommands?: () => Promise<boolean>,
+  saveCommands: () => Promise<boolean>,
+  onSavingChange?: (saving: boolean) => void,
 ) {
   const gt = useGT();
   const canSetUp = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -148,8 +183,10 @@ export function useTemplateSetup(
   const setUp = async (input: BoatSetUpTemplateInput = {}) => {
     setRequestFailed(false);
     // The field says it itself when that fails.
-    if (saveCommands && !(await saveCommands())) return;
+    if (!(await saveCommands())) return;
+    onSavingChange?.(true);
     const result = await setUpTemplate({ environmentId, input });
+    onSavingChange?.(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) setRequestFailed(true);
   };
   const button = (label: string, variant: "default" | "outline", onClick: () => void) => (
@@ -172,14 +209,20 @@ export function useTemplateSetup(
 function CloudThreadsRow({
   environmentId,
   saveCommands,
+  onSavingChange,
 }: {
+  readonly onSavingChange: ((saving: boolean) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly saveCommands: () => Promise<boolean>;
 }) {
   const m = useMessages();
   const gt = useGT();
   const cloud = useEnvironmentQuery(boatEnvironment.cloud({ environmentId, input: {} }), m);
-  const { button, problem, setUp, requestProblem } = useTemplateSetup(environmentId, saveCommands);
+  const { button, problem, setUp, requestProblem } = useTemplateSetup(
+    environmentId,
+    saveCommands,
+    onSavingChange,
+  );
   const template: BoatTemplate | null = cloud.data?.template ?? null;
   if (cloud.error !== null || template?.status === "unavailable") {
     return (
@@ -310,7 +353,15 @@ function Notice({ children }: { readonly children: ReactNode }) {
   return <div className="px-4 py-3 text-sm text-muted-foreground">{children}</div>;
 }
 
-function BoatAccountRows({ environment }: { readonly environment: EnvironmentPresentation }) {
+export function BoatAccountRows({
+  environment,
+  onSaved,
+  onSavingChange,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly onSaved?: () => void;
+  readonly onSavingChange?: (saving: boolean) => void;
+}) {
   const { environmentId, serverConfig } = environment;
   const m = useMessages();
   const gt = useGT();
@@ -331,7 +382,12 @@ function BoatAccountRows({ environment }: { readonly environment: EnvironmentPre
 
   return (
     <>
-      <BoatKeyRow environment={environment} saved={saved} />
+      <BoatKeyRow
+        environment={environment}
+        saved={saved}
+        onSaved={onSaved}
+        onSavingChange={onSavingChange}
+      />
       {copies.data?.problem?.reason === "key-not-allowed" ? (
         <SettingsRow
           title={gt`Finished threads are not copied`}
@@ -421,13 +477,15 @@ function AccountRows({ account }: { readonly account: BoatAccount }) {
   );
 }
 
-export function BoatKeyRow({
-  inline = false,
+function BoatKeyRow({
+  onSaved,
+  onSavingChange,
   environment,
   saved,
 }: {
   readonly environment: EnvironmentPresentation;
-  readonly inline?: boolean;
+  readonly onSaved: (() => void) | undefined;
+  readonly onSavingChange: ((saving: boolean) => void) | undefined;
   readonly saved: SettingsSecretValue;
 }) {
   const { environmentId, label, serverConfig } = environment;
@@ -484,6 +542,7 @@ export function BoatKeyRow({
   const save = async () => {
     if (apiKey === undefined || busy) return;
     setBusy(true);
+    onSavingChange?.(true);
     setError(null);
     const checked = await checkKey({
       environmentId,
@@ -496,8 +555,10 @@ export function BoatKeyRow({
     } else if (await write(apiKey)) {
       setDraft("");
       setReplacing(false);
+      if (checked.value.status === "ready" && checked.value.account.canStart) onSaved?.();
     }
     setBusy(false);
+    onSavingChange?.(false);
   };
 
   const form = (
@@ -554,7 +615,7 @@ export function BoatKeyRow({
           />
         )}
       </div>
-      {replacing && !inline ? (
+      {replacing ? (
         <Button
           type="button"
           size="sm"
@@ -580,21 +641,6 @@ export function BoatKeyRow({
       <ExternalLinkIcon aria-hidden className="size-3" />
     </InlineButton>
   );
-  if (inline)
-    return (
-      <div className="grid gap-1.5">
-        <label className="sr-only" htmlFor={inputId}>{gt`API key`}</label>
-        {form}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {createKey}
-          {error || invalidDraft ? (
-            <span role="alert" className="text-destructive">
-              {error ?? invalidDraft}
-            </span>
-          ) : null}
-        </div>
-      </div>
-    );
   return (
     <>
       <SettingsRow
@@ -634,7 +680,23 @@ export function BoatKeyRow({
         {editing && editable ? (
           <div className="grid justify-items-start gap-2 pt-2 pb-2 text-xs text-muted-foreground">
             {createKey}
-            <CommandBlock wrap command={BOAT_KEY_COMMAND} className="w-full" />
+            {onSaved ? (
+              <>
+                <div dir="ltr" className="flex flex-wrap gap-1">
+                  {BOAT_KEY_ACTIONS.map((action) => (
+                    <code key={action} className="rounded bg-muted px-1.5 py-0.5">
+                      {action}
+                    </code>
+                  ))}
+                </div>
+                <details className="w-full">
+                  <summary className="cursor-pointer">{gt`Use the Boat CLI`}</summary>
+                  <CommandBlock wrap command={BOAT_KEY_COMMAND} className="mt-2 w-full" />
+                </details>
+              </>
+            ) : (
+              <CommandBlock wrap command={BOAT_KEY_COMMAND} className="w-full" />
+            )}
           </div>
         ) : null}
       </SettingsRow>
@@ -656,7 +718,12 @@ export function BoatKeyRow({
                 setRemoving(false);
                 setError(null);
                 setSourceId(null);
-                void write("");
+                setBusy(true);
+                onSavingChange?.(true);
+                void write("").finally(() => {
+                  setBusy(false);
+                  onSavingChange?.(false);
+                });
               }}
             >
               <T>Remove key</T>

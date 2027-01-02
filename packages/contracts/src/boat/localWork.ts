@@ -19,9 +19,10 @@ export type BoatReadLocalWorkInput = typeof BoatReadLocalWorkInput.Type;
 
 /**
  * What the base has and GitHub lacks, as of the checkout's last fetch, or what a send took of it.
- * Nothing for a base that is not a local branch, such as `origin/main`.
  */
 export const BoatLocalWork = Schema.Struct({
+  /** The branch the preview resolved for an explicit base, including a literal remote prefix. */
+  selectedBranch: Schema.optionalKey(GitRefName),
   unborn: Schema.optionalKey(Schema.Boolean),
   folder: Schema.optionalKey(Schema.Struct({ files: NonNegativeInt, bytes: NonNegativeInt })),
   folderRepositories: Schema.optionalKey(Schema.Array(Schema.String)),

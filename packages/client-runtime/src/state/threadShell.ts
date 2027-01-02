@@ -26,6 +26,7 @@ import {
   threadFollowsConnection,
   threadRuntimeIsActive,
 } from "./models.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import { createListedThreadGroupsCache } from "./threadGroups.ts";
 import { hasUnseenPermissionDenial } from "./threadSettled.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
@@ -520,6 +521,7 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly groupOriginsAtom?: Atom.Atom<ReadonlyMap<string, ScopedThreadRef>>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -606,18 +608,22 @@ export function createEnvironmentThreadShellAtoms(input: {
   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
-      let threads = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
-      if (
-        !get(input.threadGroupsEnabledAtom(environmentId)) &&
-        threads.some((thread) => thread.group)
-      ) {
-        threads = threads.map((thread) => {
-          if (!thread.group) return thread;
+      const rows = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
+      let filtered: OrchestrationV2ThreadShell[] | undefined;
+      if (rows.some((thread) => thread.group)) {
+        const origins = input.groupOriginsAtom && get(input.groupOriginsAtom);
+        for (const [index, thread] of rows.entries()) {
+          if (!thread.group) continue;
+          const original = origins?.get(scopedThreadKey({ environmentId, threadId: thread.id }));
+          if (get(input.threadGroupsEnabledAtom(original?.environmentId ?? environmentId)))
+            continue;
           let copy = ungrouped.get(thread);
           if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
-          return copy;
-        });
+          filtered ??= rows.slice();
+          filtered[index] = copy;
+        }
       }
+      const threads = filtered ?? rows;
       // A family changes the list and its visibility filter together. Publish inside
       // the batch so subscribers never see new children with the old hidden keys.
       Atom.batch(() => get.setSelf(threads));

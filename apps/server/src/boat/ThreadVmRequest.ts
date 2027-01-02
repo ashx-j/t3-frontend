@@ -13,6 +13,9 @@ import * as Hex from "effect/encoding/Hex";
 /** The variable of Boat's fork request that carries a `ThreadVmRequest`. */
 export const THREAD_VM_REQUEST_VARIABLE = "T3_BOAT_VM";
 
+/** Holds the same value in the VM's state folder. A VM that was a spare has nothing else. */
+export const THREAD_VM_REQUEST_FILE = "boat-thread-vm-request";
+
 const nameFor = Effect.fnUntraced(function* (prefix: string, id: string) {
   const digest = yield* Digest.Digest;
   const sum = yield* digest.digest(Digest.sha256, new TextEncoder().encode(id)).pipe(Effect.orDie);
@@ -73,6 +76,7 @@ export const ThreadVmRequest = Schema.Struct({
     Schema.Struct({
       ...projectFields,
       source: Schema.optionalKey(Schema.Literal("github")),
+      allowFileFallback: Schema.optionalKey(Schema.Literal(true)),
       repositoryUrl: BoatGitHubRepositoryUrl,
       subdirectory: Schema.NullOr(BoatCheckoutSubdirectory),
     }),

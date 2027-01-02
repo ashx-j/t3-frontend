@@ -89,6 +89,7 @@ const nameWithOwner = (repositoryUrl: string) =>
 
 // Git also classifies broken connections as remote_unreachable.
 export function deniedByGitHub(reason: GitCommandError["reason"], detail: string) {
+  if (/rate limit|too many requests/i.test(detail)) return false;
   return (
     reason === "authentication_failed" ||
     /(?:remote: Repository not found\.|fatal: repository '[^']+' not found|The requested URL returned error: (?:401|403|404)\b)/i.test(
@@ -138,6 +139,7 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
       Effect.map(Option.filter((record) => record.environmentId === request.environmentId)),
     );
   const prepared = Option.exists(previous, (record) => record.phase === "ready");
+  const waitingForFiles = Option.exists(previous, (record) => record.source === "files");
   const record = yield* SynchronizedRef.make<ThreadVmRecord>({
     version: 1,
     environmentId: request.environmentId,
@@ -145,6 +147,7 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
     reason: null,
     projectId: project.id,
     ...(project.source && { source: project.source }),
+    ...(waitingForFiles && { source: "files" as const }),
     ...("repositoryUrl" in project && {
       checkout: { repositoryUrl: project.repositoryUrl, subdirectory: project.subdirectory },
     }),
@@ -168,6 +171,7 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
     );
 
   const environment = yield* HostProcess.Environment;
+  const runtime = environment.XDG_RUNTIME_DIR;
   const hostCommand =
     environment[HOST_COMMAND_VARIABLE]?.trim() ||
     path.join(yield* HostProcess.HomeDirectory, ".ascii", "host");
@@ -199,6 +203,37 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
     );
     yield* fileSystem.rename(checkout, workspaceRoot);
   }, Effect.scoped);
+
+  const clone = Effect.fn("ThreadVmPreparation.cloneFromGitHub")(function* (
+    workspaceRoot: string,
+    project: Extract<ThreadVmRequest["project"], { repositoryUrl: string }>,
+  ) {
+    if (yield* fileSystem.exists(workspaceRoot)) {
+      if (!(yield* fileSystem.exists(path.join(workspaceRoot, ".git"))))
+        return yield* new ThreadVmFolderTakenError({ folder: workspaceRoot });
+      return true;
+    }
+    let refusals = 0;
+    return yield* cloneInto(workspaceRoot, project.repositoryUrl).pipe(
+      Effect.retry({
+        ...CLONE_RETRY,
+        while: (error) => {
+          if (!isSourceControlRepositoryError(error) || !isGitCommandError(error.cause))
+            return false;
+          return !deniedByGitHub(error.cause.reason, error.detail) || ++refusals === 1;
+        },
+      }),
+      Effect.as(true),
+      Effect.catchIf(
+        (error) =>
+          !!project.allowFileFallback &&
+          isSourceControlRepositoryError(error) &&
+          isGitCommandError(error.cause) &&
+          deniedByGitHub(error.cause.reason, error.detail),
+        () => Effect.as(save({ source: "files" }), false),
+      ),
+    );
+  });
 
   /** Agents otherwise commit under a name of their own. The log gets no cause, to keep the address out. */
   const setAuthor = Effect.forEach(
@@ -246,21 +281,24 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
       return;
     }
     yield* save({ phase: "cloning" });
-    const workspaceRoot = path.join(
-      config.baseDir,
-      "projects",
-      project.source === "files"
-        ? "project"
-        : path.basename(project.repositoryUrl).replace(/\.git$/, ""),
-    );
-    yield* fileSystem.makeDirectory(path.dirname(workspaceRoot), { recursive: true });
+    const projectsPath = path.join(config.baseDir, "projects");
+    yield* fileSystem.makeDirectory(projectsPath, { recursive: true });
     yield* fileSystem
       .remove(clonesPath, { recursive: true, force: true })
       .pipe(Effect.ignore({ log: true }));
     yield* fileSystem.makeDirectory(clonesPath, { recursive: true });
+    let checkout;
+    if (project.source !== "files" && !waitingForFiles) {
+      const destination = path.join(
+        projectsPath,
+        path.basename(project.repositoryUrl).replace(/\.git$/, ""),
+      );
+      if (yield* clone(destination, project)) checkout = destination;
+    }
+    const workspaceRoot = checkout ?? path.join(projectsPath, "project");
     let subdirectory = project.subdirectory;
     // Delivery publishes a complete checkout with one rename, possibly after a long upload.
-    if (project.source === "files") {
+    if (!checkout) {
       yield* fileSystem
         .exists(workspaceRoot)
         .pipe(Effect.repeat({ while: (exists) => !exists, schedule: Schedule.spaced("1 second") }));
@@ -273,15 +311,6 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
       if (published?.environmentId !== request.environmentId)
         return yield* new ThreadVmFolderTakenError({ folder: workspaceRoot });
       subdirectory ??= published.subdirectory ?? null;
-    } else if (!(yield* fileSystem.exists(workspaceRoot))) {
-      yield* cloneInto(workspaceRoot, project.repositoryUrl).pipe(
-        Effect.retry({
-          ...CLONE_RETRY,
-          while: (error) => isSourceControlRepositoryError(error) && isGitCommandError(error.cause),
-        }),
-      );
-    } else if (!(yield* fileSystem.exists(path.join(workspaceRoot, ".git")))) {
-      return yield* new ThreadVmFolderTakenError({ folder: workspaceRoot });
     }
     yield* projects.create({
       commandId: CommandId.make(`project-clone-create:${project.id}`),
@@ -296,10 +325,7 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
       subdirectory,
     });
     // The app groups projects by repository, and `finishClone` leaves the lookup running.
-    if (
-      project.source !== "files" &&
-      (yield* enrichment.readRepositoryIdentity(created.workspaceRoot)) === null
-    ) {
+    if (checkout && (yield* enrichment.readRepositoryIdentity(created.workspaceRoot)) === null) {
       return yield* new ThreadVmRepositoryUnknownError({ workspaceRoot: created.workspaceRoot });
     }
     yield* setAuthor;
@@ -317,10 +343,16 @@ export const prepare = Effect.fn("ThreadVmPreparation.prepare")(function* (
   const logHostFailure = Effect.catch((error: unknown) =>
     Effect.logWarning("Could not host T3's port through Boat", { cause: error }),
   );
-  yield* host.pipe(
-    // The clone does not wait for a host command that keeps failing.
-    Effect.catch(() => host.pipe(Effect.retry(HOST_RETRY), logHostFailure, Effect.forkScoped)),
-  );
+  if (
+    runtime &&
+    (yield* fileSystem
+      .exists(path.join(runtime, `t3-hosted-${config.port}`))
+      .pipe(Effect.orElseSucceed(() => false)))
+  ) {
+    yield* save({ hosted: true });
+  } else {
+    yield* host.pipe(Effect.retry(HOST_RETRY), logHostFailure, Effect.forkScoped);
+  }
   if (!prepared) yield* setUpProject;
 });
 

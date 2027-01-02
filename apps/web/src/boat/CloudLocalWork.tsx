@@ -5,19 +5,15 @@ import {
   type LocalWorkChoice,
 } from "@t3tools/client-runtime/boat/cloud-draft";
 import {
-  countTaken,
-  goesAlong,
+  changesElsewhere,
   hasLocalWork,
   keepsChangesHere,
   localFolderHistoryText,
-  localWorkCount,
-  localWorkText,
+  localWorkNotice,
   type ProjectWork,
   sentFolderText,
-  takesLikelySecret,
   takesUncommitted,
   uncommittedFiles,
-  withoutChangesText,
 } from "@t3tools/client-runtime/boat/local-work";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
@@ -35,6 +31,7 @@ import { MiddleTruncate } from "../components/ui/middle-truncate";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { Switch } from "../components/ui/switch";
 import { type DraftId, type DraftSessionState, useComposerDraftStore } from "../composerDraftStore";
+import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { subscribeDocumentReturn } from "../lib/documentActivity";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -50,6 +47,13 @@ import { chooseLocalWork } from "./localWorkChoice";
 import { useProjectWork } from "./useProjectWork";
 
 const MAX_NAMES = 5;
+const TONE_ICONS = {
+  reading: CloudUploadIcon,
+  unknown: CloudAlertIcon,
+  secret: TriangleAlertIcon,
+  goes: CloudUploadIcon,
+  stays: CloudOffIcon,
+};
 /** The user often goes back and forth between 2 windows, and a read can take seconds. */
 const FRESH_MS = 10_000;
 
@@ -299,92 +303,78 @@ export function UnfinishedMerge({ work }: { readonly work: BoatLocalWork }) {
 
 function DraftLocalWork({
   choice,
-  elsewhere,
   onChoice,
   work,
 }: {
   readonly choice: LocalWorkChoice;
-  readonly elsewhere: ElsewhereChanges | null;
   readonly onChoice: (choice: LocalWorkChoice) => void;
-  readonly work: BoatLocalWork;
+  readonly work: ProjectWork;
 }) {
   const m = useMessages();
   const { commits, githubBranch } = work;
   const staysHere = keepsChangesHere(work);
   const takesChanges = takesUncommitted(work, choice);
   return (
-    <div className="flex flex-col gap-4 text-sm">
-      {hasLocalWork(work) ? (
-        <Section title={m(msg("Goes to Cloud"))}>
-          {commits > 0 && (githubBranch !== null || choice === "none") ? (
-            <div className="flex flex-col gap-1">
-              <label className="flex items-center justify-between gap-3">
-                <CommitsTitle work={work} />
-                <Switch
-                  size="sm"
-                  checked={choice !== "none"}
-                  onCheckedChange={(checked) => onChoice(checked ? "all" : "none")}
-                />
-              </label>
-              {choice === "none" ? (
-                <p className="text-muted-foreground text-xs">
-                  {m(msg("The thread starts from what GitHub has of this branch."))}
-                </p>
-              ) : null}
-            </div>
-          ) : commits > 0 ? (
-            <div>
-              <CommitsTitle work={work} />
-              <p className="text-muted-foreground text-xs">
-                {m(msg("Not on GitHub yet, so always included."))}
-              </p>
-            </div>
-          ) : null}
-          {uncommittedFiles(work) > 0 ? (
-            <div className="flex flex-col gap-1">
-              <label className="flex items-center justify-between gap-3">
-                <ChangesTitle work={work} />
-                <Switch
-                  size="sm"
-                  checked={takesChanges}
-                  disabled={staysHere}
-                  onCheckedChange={(checked) => onChoice(checked ? "all" : "commits")}
-                />
-              </label>
-              {staysHere ? (
-                <UnfinishedMerge work={work} />
-              ) : takesChanges ? (
-                <ChangedFiles work={work} />
-              ) : (
-                <p className="text-muted-foreground text-xs">{m(msg("Stays on your machine."))}</p>
-              )}
-            </div>
-          ) : null}
-          {work.checkout === null ? (
-            <p className="text-muted-foreground text-xs">
-              {m(msg("Only commits can go, because no folder has this branch checked out."))}
-            </p>
-          ) : null}
-        </Section>
+    <Section title={m(msg("Goes to Cloud"))}>
+      {commits > 0 && (githubBranch !== null || choice === "none") ? (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center justify-between gap-3">
+            <CommitsTitle work={work} />
+            <Switch
+              size="sm"
+              checked={choice !== "none"}
+              onCheckedChange={(checked) => onChoice(checked ? "all" : "none")}
+            />
+          </label>
+        </div>
+      ) : commits > 0 ? (
+        <div>
+          <CommitsTitle work={work} />
+          <p className="text-muted-foreground text-xs">
+            {m(msg("Not on GitHub yet, so always included."))}
+          </p>
+        </div>
       ) : null}
-      <LeftBehind work={work} elsewhere={elsewhere} title={m(msg("Stays on your machine"))} />
-    </div>
+      {uncommittedFiles(work) > 0 ? (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center justify-between gap-3">
+            <ChangesTitle work={work} />
+            {work.unborn ? null : (
+              <Switch
+                size="sm"
+                checked={takesChanges}
+                disabled={staysHere || (takesChanges && work.commitUnknown)}
+                onCheckedChange={(checked) => onChoice(checked ? "all" : "commits")}
+              />
+            )}
+          </label>
+          {staysHere ? (
+            <UnfinishedMerge work={work} />
+          ) : takesChanges ? (
+            <ChangedFiles work={work} />
+          ) : null}
+        </div>
+      ) : null}
+      {work.checkout === null ? (
+        <p className="text-muted-foreground text-xs">
+          {m(msg("Only commits can go, because no folder has this branch checked out."))}
+        </p>
+      ) : null}
+    </Section>
   );
 }
 
 function useChangesElsewhere(
   host: ScopedProjectRef,
-  baseRef: string | null,
+  work: ProjectWork | null,
 ): ElsewhereChanges | null {
   const cwd = useProject(host)?.workspaceRoot;
-  const { data: status } = useEnvironmentQuery(
-    cwd === undefined || baseRef === null
+  const status = useEnvironmentQuery(
+    cwd === undefined || !work?.selectedBranch
       ? null
       : vcsEnvironment.status({ environmentId: host.environmentId, input: { cwd } }),
   );
-  if (!status?.refName || status.refName === baseRef) return null;
-  const count = status.workingTree.fileCount ?? status.workingTree.files.length;
-  return count === 0 ? null : { branch: status.refName, count };
+  return status.isSuccess ? changesElsewhere(work, status.data) : null;
 }
 
 /** What goes along when the checkout could not be read or was not read yet. */
@@ -427,12 +417,12 @@ function LocalWorkControl({
   const isDenied = useEnvironmentScopeDenied(hostId, AuthFilesystemReadScope);
   const machine = useEnvironmentLabel(hostId) ?? "";
   const remote = cloud.starterId !== hostId;
-  const { status, cwd, branch, remoteName, ...onMachine } = useProjectWork(cloud, baseRef);
+  const { status, cwd, remoteName, isListing, ...onMachine } = useProjectWork(cloud, baseRef);
   const query = !remote && isServed && !isDenied ? localWorkQuery(cloud, baseRef) : null;
   const local = useEnvironmentQuery(query);
   const work: ProjectWork | null = remote ? onMachine.work : local.data;
   const { dataUpdatedAt, error } = remote ? status : local;
-  const elsewhere = useChangesElsewhere(cloud.source, remote ? branch : isServed ? baseRef : null);
+
   const { isPending, refresh } = useEnvironmentQueryRefresh(query);
   const readAgain = useEffectEvent(() => {
     if (query !== null && !isPending()) refresh();
@@ -460,101 +450,75 @@ function LocalWorkControl({
     );
   }, [cwd, hostId, baseRef, remoteName, headSha, cloud.project?.source]);
 
+  const isFiles = cloud.project?.source === "files";
+  const awayMachine = remote && !isConnected && !isFiles ? machine : null;
   const failure = !isConnected
     ? remote
-      ? m(msg("Reconnect the project machine."))
+      ? m(msg`${{ machine }} is not connected`)
       : null
     : isDenied
       ? m(msg`This connection lacks permission to see files on ${{ machine }}.`)
       : error;
-  const found = failure === null ? work : null;
-  if (cloud.project?.source === "files" && (found === null || found.folder || found.unborn))
-    return null;
-  if (!remote && (!isServed || (found === null && failure === null && !isConnected))) return null;
-  if (!remote && found !== null && !hasLocalWork(found) && elsewhere === null) return null;
+  const found = failure === null && isConnected ? work : null;
+  const elsewhere = useChangesElsewhere(cloud.source, found);
   const choice = localWorkChoice(cloud, found);
-  const summarize = () => {
-    if (found === null) {
-      const reading = failure === null && (!remote || status.data === null);
-      return {
-        Icon: reading ? CloudUploadIcon : CloudAlertIcon,
-        count: reading ? "…" : null,
-        label:
-          choice === "none"
-            ? m(msg("Without local work"))
-            : reading
-              ? m(msg("Reading local work"))
-              : choice === "all"
-                ? m(msg("With local work, not checked"))
-                : m(msg("With commits, not checked")),
-        mayTakeSecret: false,
-      };
-    }
-    if (found.detachedHead) {
-      return {
-        Icon: CloudUploadIcon,
-        count: found.detachedHead.slice(0, 7),
-        label: m(msg`From detached HEAD ${{ commit: found.detachedHead.slice(0, 7) }}`),
-        mayTakeSecret: takesLikelySecret(found, choice),
-      };
-    }
-    if (remote && !elsewhere && !hasLocalWork(found)) {
-      return !goesAlong(found, choice) && found.githubBranch
-        ? {
-            Icon: CloudOffIcon,
-            count: "0",
-            label: m(msg("Without local work")),
-            mayTakeSecret: false,
-          }
-        : {
-            Icon: CloudUploadIcon,
-            count: null,
-            label: m(msg("With commits, not checked")),
-            mayTakeSecret: false,
-          };
-    }
-    if (!hasLocalWork(found)) {
-      const changes = elsewhere?.count ?? 0;
-      return {
-        Icon: CloudOffIcon,
-        count: `0/${changes}`,
-        label: withoutChangesText(changes, m),
-        mayTakeSecret: false,
-      };
-    }
-    const mayTakeSecret = takesLikelySecret(found, choice);
-    return {
-      Icon: mayTakeSecret
-        ? TriangleAlertIcon
-        : countTaken(found, choice) === 0
-          ? CloudOffIcon
-          : CloudUploadIcon,
-      count: localWorkCount(found, choice),
-      label: localWorkText(found, choice, m),
-      mayTakeSecret,
-    };
-  };
-  const { Icon, count, label, mayTakeSecret } = summarize();
+  const isFolder =
+    isFiles && (remote ? status.data?.isRepo === false : found?.folder !== undefined);
+  const isReading =
+    failure === null &&
+    (remote ? isListing || (status.isPending && !status.isSuccess) : local.data === null);
+  const notice = localWorkNotice(
+    { work: found, isReading, choice, elsewhere, isFolder, isFiles, isRemote: remote, awayMachine },
+    m,
+  );
+  const isRead = notice !== null && notice.tone !== "reading";
+  // A read is often over before the user could make anything of a control that says so.
+  const slowReading = useDelayedStatus(
+    `${draftId}:${baseRef}`,
+    notice?.tone === "reading" ? notice.label : null,
+  );
+  if (!remote && (!isServed || (!isConnected && failure === null))) return null;
+  if (notice === null || (!isRead && slowReading === null)) return null;
+  const mayTakeSecret = notice.tone === "secret";
+  const Icon = TONE_ICONS[notice.tone];
+  const stays = (
+    <LeftBehind
+      work={found}
+      elsewhere={elsewhere}
+      title={machine ? m(msg`Stays on ${{ machine }}`) : m(msg("Stays on your machine"))}
+    >
+      <p>
+        {isFolder
+          ? m(msg("Ignored files, node_modules, known credential files and .env files"))
+          : m(msg("Ignored files and uncommitted changes to .env files"))}
+      </p>
+    </LeftBehind>
+  );
   return (
     <Popover onOpenChange={(open) => open && readAgain()}>
       <PopoverTrigger
         render={<ComposerControl size="xs" />}
         className="min-w-0 flex-initial justify-start"
         aria-label={m(
-          msg`Local work: ${{ summary: mayTakeSecret ? `${label}, ${m(msg("may hold a secret"))}` : label }}`,
+          msg`Local work: ${{ summary: mayTakeSecret ? `${notice.label}, ${m(msg("may hold a secret"))}` : notice.label }}`,
         )}
         data-composer-context-control
       >
         <Icon
-          className={cn("size-3 shrink-0", mayTakeSecret && "text-warning-foreground")}
+          className={cn(
+            "size-3 shrink-0",
+            (mayTakeSecret || notice.tone === "unknown") && "text-warning-foreground",
+          )}
           aria-hidden
         />
-        {count === null ? null : (
+        {notice.count === null ? null : (
           <span className="hidden tabular-nums group-data-[compact]/composer-context:inline">
-            {count}
+            {notice.count}
           </span>
         )}
-        <ComposerContextLabel>{label}</ComposerContextLabel>
+        <ComposerContextLabel staysVisible={awayMachine !== null}>
+          {notice.label}
+        </ComposerContextLabel>
       </PopoverTrigger>
       <PopoverPopup
         align="end"
@@ -563,8 +527,21 @@ function LocalWorkControl({
         aria-label={m(msg("Local work"))}
         {...menuProps}
       >
-        {found === null ? (
-          <div className="flex flex-col items-start gap-3 text-sm">
+        {isFolder ? (
+          <div className="flex flex-col gap-4 text-sm">
+            <Section title={m(msg("Goes to Cloud"))}>
+              <p>{notice.label}</p>
+            </Section>
+            {stays}
+          </div>
+        ) : awayMachine !== null ? (
+          <p className="text-sm">
+            {m(
+              msg`${{ machine }} is not connected, so the thread starts from what GitHub has of this branch. Reconnect it to include local work.`,
+            )}
+          </p>
+        ) : found === null ? (
+          <div className="flex flex-col items-start gap-4 text-sm">
             <UnreadLocalWork choice={choice} />
             {remote ? (
               <label className="flex w-full items-center justify-between gap-3">
@@ -579,38 +556,30 @@ function LocalWorkControl({
               </label>
             ) : null}
             {failure === null ? null : (
-              <>
-                <p className="wrap-anywhere text-muted-foreground">{failure}</p>
+              <div className="flex flex-col items-start gap-2">
+                <p className="wrap-anywhere text-warning-foreground">{failure}</p>
                 {isDenied || remote ? null : (
                   <Button size="xs" variant="outline" onClick={readAgain}>
                     {m(msg("Try again"))}
                   </Button>
                 )}
-              </>
+              </div>
             )}
-          </div>
-        ) : remote && !hasLocalWork(found) && !found.leftBehind.ignoredFiles ? (
-          <div className="flex flex-col gap-4 text-sm">
-            <p>
-              {found.detachedHead
-                ? label
-                : !goesAlong(found, choice) && found.githubBranch
-                  ? m(msg("The thread starts from what GitHub has of this branch."))
-                  : m(msg("Unpushed commits go along."))}
-            </p>
-            <LeftBehind
-              work={found}
-              elsewhere={elsewhere}
-              title={m(msg("Stays on your machine"))}
-            />
+            {stays}
           </div>
         ) : (
-          <DraftLocalWork
-            choice={choice}
-            elsewhere={elsewhere}
-            work={found}
-            onChoice={(next) => chooseLocalWork(draftId, next, found.githubBranch)}
-          />
+          <div className="flex flex-col gap-4 text-sm">
+            {hasLocalWork(found) ? (
+              <DraftLocalWork
+                choice={choice}
+                work={found}
+                onChoice={(next) => chooseLocalWork(draftId, next, found.githubBranch)}
+              />
+            ) : notice.tone === "stays" ? null : (
+              <p>{found.detachedHead ? notice.label : m(msg("Unpushed commits go along."))}</p>
+            )}
+            {stays}
+          </div>
         )}
       </PopoverPopup>
     </Popover>

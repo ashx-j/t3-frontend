@@ -33,6 +33,7 @@ const isThreadVmError = Schema.is(BoatThreadVmError);
 /** What exists nowhere else and goes with a cloud thread. */
 export interface ThreadLosses {
   readonly work: BoatThreadWork | null;
+  readonly retained?: { readonly current: string | null; readonly earlier: string | null };
   /** Null when there are some, and nobody knows how many. */
   readonly otherThreads: number | null;
   /** Whether there can be more than that. */
@@ -54,6 +55,12 @@ export interface SeenOfVm {
   readonly askedAt: string | null;
 }
 
+function retainedWork(copy: BoatThreadCopy | null) {
+  const current = copy?.workHash ?? copy?.work.savedAt ?? null;
+  const earlier = copy?.previousWork?.sha256 ?? null;
+  return current || earlier ? { retained: { current, earlier } } : {};
+}
+
 /** For a VM that nobody can ask. */
 export function lossesOfCopy(
   copy: BoatThreadCopy | null,
@@ -66,7 +73,7 @@ export function lossesOfCopy(
   const isStillLost = isLost && freshness !== "current";
   if (isStillLost || disk !== "kept") {
     // The rest went with the disk. What came home goes now.
-    const known = { ...NO_LOSSES, otherThreads: isLost ? otherThreads : 0 };
+    const known = { ...NO_LOSSES, ...retainedWork(copy), otherThreads: isLost ? otherThreads : 0 };
     return work.savedAt === null
       ? known
       : { ...known, work: { ...work, state: "saved", leftOut: [] } };
@@ -80,6 +87,7 @@ export function lossesOfCopy(
   const hasOthers = missing.includes("other-threads");
   return {
     work,
+    ...retainedWork(copy),
     otherThreads: otherThreads > 0 ? otherThreads : hasOthers ? null : 0,
     isUncertain: mayHaveGoneOn || work.state === "unreadable",
   };
@@ -107,6 +115,7 @@ export function lossesOfVm(
   answer: BoatThreadLosses | null,
   listedOthers: number,
   lost: ThreadLosses | null = null,
+  copy: BoatThreadCopy | null = null,
 ): ThreadLosses {
   if (answer === null) return { ...(lost ?? unknownLosses(listedOthers)), isUncertain: true };
   const otherThreads = Math.max(answer.otherThreads, listedOthers);
@@ -114,6 +123,7 @@ export function lossesOfVm(
   const { threadId, work } = answer;
   return {
     work,
+    ...retainedWork(copy),
     otherThreads,
     isUncertain: threadId === null || work === null || work.state === "unreadable",
   };
@@ -131,11 +141,13 @@ export function workForDelete(
 }
 
 /** Whether the user has to hear of something before the delete. */
-export const hasLosses = ({ isUncertain, otherThreads, work }: ThreadLosses) =>
+export const hasLosses = ({ isUncertain, otherThreads, work, retained }: ThreadLosses) =>
   isUncertain ||
+  retained !== undefined ||
   otherThreads !== 0 ||
   (work !== null &&
-    (work.state !== "none" ||
+    (work.savedAt !== null ||
+      work.state !== "none" ||
       threadWorkAmount(work) !== null ||
       !!work.folderRepositories?.length));
 

@@ -35,6 +35,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { rawAsset } from "../rawAsset.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -430,6 +431,7 @@ const make = Effect.gen(function* () {
       env: {
         T3_SETUP_SCRIPT: SETUP_SCRIPT,
         T3_VERSION: version,
+        T3_BUILD_VERSION: packageJson.version,
         T3_CHECKSUMS_URL: cliReleaseAssetUrl(version, CLI_RELEASE_CHECKSUMS_FILE),
         T3_INSTALL_URL: cliInstallScriptUrl(version, "install.sh"),
         T3_RELEASES_URL: CLI_RELEASE_DEFAULT_BASE_URL,

@@ -6,8 +6,14 @@ import packageJson from "../../package.json" with { type: "json" };
 
 /** The labels T3 Code puts on its sandboxes in Boat. */
 export const BOAT_LABEL = {
-  /** `template` or `thread`. */
+  /** `template`, `spare` or `thread`. */
   role: "t3.role",
+  /** The ownership marker of a spare, including while a thread claims it. */
+  spare: "t3.spare",
+  /** On a VM that was a spare: the variables its thread would have given it, separated by commas. */
+  assigned: "t3.assigned",
+  /** Next to it: the signature of the starter that prepared the spare. */
+  assignedProof: "t3.assigned-proof",
   /** The T3 Code version on it. */
   version: "t3.version",
   /** On a template that is not finished: the environment id of the server that builds it. */

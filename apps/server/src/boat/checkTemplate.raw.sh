@@ -24,7 +24,7 @@ case "$shell" in
   *) fail "A login shell on the VM ends before it runs a command. Check what the setup commands add to ~/.bashrc and ~/.profile." ;;
 esac
 
-for file in "$HOME/.local/bin/t3" "$HOME/.t3/boat/start-condition"; do
+for file in "$HOME/.local/bin/t3" "$HOME/.t3/boat/start-condition" "$HOME/.t3/boat/start"; do
   [ -x "$file" ] || fail "T3 Code is no longer complete on the VM. Setup commands must not change ~/.t3 or ~/.local/bin/t3."
 done
 [ "$(systemctl --user is-enabled "$service")" = enabled ] ||
@@ -33,7 +33,7 @@ done
 # Every fork would otherwise share one identity.
 [ "$(systemctl --user show "$service" --property=Result --value)" = exec-condition ] ||
   fail "The T3 Code service ran on the template. Setup commands must not start it."
-for identity in "$state_dir"/environment-id* "$state_dir/boat-thread-vm-request"; do
+for identity in "$state_dir"/environment-id* "$state_dir/boat-thread-vm-request" "$state_dir/secrets/server-signing-key.bin"; do
   [ ! -e "$identity" ] || fail "T3 Code already has an identity on the template. Setup commands must not start it."
 done
 

@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 
 import { connectAwakeThreadVm, openThreadVm } from "../boat/connectThreadVms";
 import { isReadableAtom, useThreadCopyNotice } from "../boat/threadCopyNotice";
-import { isCopyOnlyAtom } from "../boat/threadSends";
+import { isCopyOnlyAtom, isOnThreadVm } from "../boat/threadSends";
 import { subscribeComposerInput } from "../lib/composerInput";
 import { isPageInView, subscribePageInView } from "../lib/documentActivity";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -24,6 +24,11 @@ import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
 const NOT_NEW_ATOM = Atom.make(false);
+const CONNECTING_PREFIX = "machine-connecting:";
+
+/** Whether this banner only says that a machine connects or wakes, which a startup card can show too. */
+export const isConnectingBanner = ({ id }: ComposerBannerStackItem) =>
+  id.startsWith(CONNECTING_PREFIX);
 
 export async function wake(input: {
   readonly environmentId: EnvironmentId;
@@ -44,10 +49,7 @@ export async function wake(input: {
 export const isWaking = ({ power, wakeRequest }: MachineSleep) =>
   power === "waking" || power === "starting" || (wakeRequest !== null && power !== "gone");
 
-/**
- * Wakes the machine when the user types in the composer of its thread, or first looks at one that
- * has nothing to read without its machine.
- */
+/** Opening a Cloud thread must not start paid compute, even if its copy is missing. */
 export function useWakeForThread(threadKey: string, environment: EnvironmentPresentation | null) {
   const ownerWindow = useOwnerWindow();
   const openedKeyRef = useRef<string | null>(null);
@@ -70,7 +72,9 @@ export function useWakeForThread(threadKey: string, environment: EnvironmentPres
     const open = () => {
       if (openedKeyRef.current === threadKey || !isPageInView(ownerWindow)) return;
       openedKeyRef.current = threadKey;
-      void (isReadable ? connectAwakeThreadVm(environmentId) : wake({ environmentId }));
+      void (isReadable || isOnThreadVm(environmentId)
+        ? connectAwakeThreadVm(environmentId)
+        : wake({ environmentId }));
     };
     open();
     return subscribePageInView(open, ownerWindow);
@@ -122,11 +126,15 @@ export function useMachineSleepBanner(
     variant: "default",
     group: "environment",
   } as const;
+  const connecting = {
+    ...item,
+    id: `${CONNECTING_PREFIX}${environment.environmentId}`,
+    icon: <Spinner size="xs" aria-hidden="true" />,
+  };
   const isUp = sleep === undefined || sleep.power === "awake";
   if (isNew && (isUp || sleep.power === "unknown")) {
     return {
-      ...item,
-      icon: <Spinner size="xs" aria-hidden="true" />,
+      ...connecting,
       title: <span aria-live="polite">{gt`Connecting to ${{ machine }}`}</span>,
     };
   }
@@ -138,8 +146,7 @@ export function useMachineSleepBanner(
   if (power === "unknown" && problem === null) return null;
   if (power === "starting" || (power !== "unknown" && problem === null && isWaking(sleep))) {
     return {
-      ...item,
-      icon: <Spinner size="xs" aria-hidden="true" />,
+      ...connecting,
       title: <span aria-live="polite">{gt`Waking ${{ machine }}`}</span>,
     };
   }

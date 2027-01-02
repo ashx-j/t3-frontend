@@ -8,8 +8,12 @@ import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
+import { threadMoves } from "./threads";
 
-export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
+export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(
+  connectionAtomRuntime,
+  (id, threadId) => threadMoves.pendingMoveAtom(id, threadId),
+);
 
 /** Whether `environmentId` offers links and this client may move its threads over one. */
 export const canMoveThreadsAtom = Atom.family((environmentId: EnvironmentId) =>

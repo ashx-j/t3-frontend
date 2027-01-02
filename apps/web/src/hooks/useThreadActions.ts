@@ -28,6 +28,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
+import { restoreDraftOnDelete } from "../boat/takeBack";
 import { readMove } from "../boat/cloudMoveActions";
 import {
   confirmVmDelete,
@@ -39,6 +40,8 @@ import {
   vmDeleteRefusal,
 } from "../boat/deleteCloudThread";
 import {
+  settlementHost,
+  copySettlement,
   isDeleting,
   isOnThreadVm,
   isThreadGone,
@@ -48,6 +51,7 @@ import {
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
+import { boatEnvironment } from "../state/boat";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -404,6 +408,9 @@ export function useThreadActions() {
   const deleteThreadMutation = useOrchestrationCommand(threadEnvironment.delete, {
     reportFailure: false,
   });
+  const setCopySettlement = useAtomCommand(boatEnvironment.setCopySettlement, {
+    reportFailure: false,
+  });
   const settleThreadMutation = useOrchestrationCommand(
     threadEnvironment.settle,
     { reportFailure: false },
@@ -604,8 +611,10 @@ export function useThreadActions() {
 
   /** Its VM is gone or has lost it, so only the user's own machines still have the thread. */
   const deleteGoneThread = async (target: ScopedThreadRef) => {
+    const restoreDraft = restoreDraftOnDelete(target);
     const deleted = await deleteThreadCopies(target);
     if (deleted._tag === "Failure") return deleted;
+    restoreDraft?.();
     await leaveDeletedThread(target);
     await forgetThreadVm(target);
     clearDeletedCloudThread(target);
@@ -624,7 +633,11 @@ export function useThreadActions() {
     const confirmed = await confirmVmDelete(target, { asksAlways, title });
     if (confirmed) {
       await leaveThread(target, () => {
-        const onDeleted = () => clearDeletedCloudThread(target);
+        const restoreDraft = restoreDraftOnDelete(target);
+        const onDeleted = () => {
+          restoreDraft?.();
+          clearDeletedCloudThread(target);
+        };
         void deleteWithVm(target, { ...confirmed, title, onDeleted });
         return leaveDeletedThread(target);
       });
@@ -657,6 +670,9 @@ export function useThreadActions() {
     if (permissionFailure) return permissionFailure;
     const asleep = await awaitSleepingMachine(target.environmentId);
     if (asleep !== null) return asleep;
+    const restoreDraft = isOnThreadVm(target.environmentId)
+      ? restoreDraftOnDelete(target)
+      : undefined;
     const liveResolved = resolveThreadTarget(target);
     const archivedThread = liveResolved === null ? readArchivedThreadShell(target) : null;
     const resolved =
@@ -681,6 +697,7 @@ export function useThreadActions() {
         input: { threadId: target.threadId },
       });
       if (result._tag === "Success") {
+        restoreDraft?.();
         for (const ref of [
           target,
           ...threads
@@ -901,6 +918,7 @@ export function useThreadActions() {
     }
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
+    restoreDraft?.();
     releaseComposerDraftUploads(threadRef);
     clearComposerDraftForThread(threadRef);
     // The server deletes the thread's side chats with it.
@@ -1025,7 +1043,8 @@ export function useThreadActions() {
   };
 
   const unsettleThread = async (target: ScopedThreadRef, restoreUnsettledAt?: string | null) => {
-    if (!readSupportsThreadActions(target.environmentId)) {
+    const host = settlementHost(target);
+    if (!host && !readSupportsThreadActions(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadSettlementUnsupportedError({
@@ -1036,6 +1055,13 @@ export function useThreadActions() {
       );
     }
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
+    if (host) {
+      const result = await setCopySettlement({
+        environmentId: host,
+        input: copySettlement(target, false),
+      });
+      if (result._tag === "Failure" || isThreadGone(target)) return result;
+    }
     // reason "user" pins active until real activity, suppressing auto-settle.
     return unsettleThreadMutation({
       environmentId: target.environmentId,
@@ -1132,7 +1158,8 @@ export function useThreadActions() {
   const settleThread = async (target: ScopedThreadRef) => {
     const unsent = unsentThreadFailure(target, m);
     if (unsent !== null) return unsent;
-    if (!readSupportsThreadActions(target.environmentId)) {
+    const host = settlementHost(target);
+    if (!host && !readSupportsThreadActions(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadSettlementUnsupportedError({
@@ -1151,10 +1178,16 @@ export function useThreadActions() {
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
-    const result = await settleThreadMutation({
-      environmentId: target.environmentId,
-      input: { threadId: target.threadId },
-    });
+    const saved = host
+      ? await setCopySettlement({ environmentId: host, input: copySettlement(target, true) })
+      : null;
+    const result =
+      saved && (saved._tag === "Failure" || isThreadGone(target))
+        ? saved
+        : await settleThreadMutation({
+            environmentId: target.environmentId,
+            input: { threadId: target.threadId },
+          });
     if (result._tag !== "Success") {
       action.finish();
       return result;

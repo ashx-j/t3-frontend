@@ -15,7 +15,7 @@ import {
 import { createPeerPairingCodeCommand } from "@t3tools/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Result from "effect/Result";
@@ -31,9 +31,13 @@ import {
 } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentServerConfigsAtom } from "./threadList.ts";
+import { pendingCloudMoveAtom } from "./threads.ts";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
-export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
+export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(
+  connectionAtomRuntime,
+  (id, threadId) => pendingCloudMoveAtom(id, threadId),
+);
 
 const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
 
@@ -41,7 +45,11 @@ const NO_LINKS = Atom.make(AsyncResult.initial<{ readonly links: ReadonlyArray<n
 const NO_PERMISSION = Atom.make(false);
 
 /** Whether `environmentId` offers links and this app may move its threads over one. */
-export function useCanMoveThreads(environmentId: EnvironmentId | null): boolean {
+export function useCanMoveThreads(
+  environmentId: EnvironmentId | null,
+  threadId: ThreadId | null = null,
+): boolean {
+  const pending = useAtomValue(pendingCloudMoveAtom(environmentId, threadId));
   const permitted = useAtomValue(
     environmentId === null
       ? NO_PERMISSION
@@ -51,6 +59,7 @@ export function useCanMoveThreads(environmentId: EnvironmentId | null): boolean 
     environmentServerConfigsAtom,
     (configs) =>
       permitted &&
+      !pending &&
       offersLinkedEnvironments(environmentId === null ? undefined : configs.get(environmentId)),
   );
 }

@@ -10,7 +10,11 @@ import {
 } from "@t3tools/client-runtime/boat/thread-sends";
 import { isThreadMachine } from "@t3tools/client-runtime/boat/thread-machines";
 import { cancelledMoveDraft } from "@t3tools/client-runtime/boat/thread-move";
-import { parseScopedThreadKey, scopedProjectKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedProjectKey,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
@@ -24,12 +28,16 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { BoatThreadSend, type BoatDiscardSendResult } from "@t3tools/contracts/boat/threadSend";
-import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { ScopedThreadRef, type ScopedProjectRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react";
 
+import {
+  countPreparingComposerImages,
+  movePreparingComposerImagesToThread,
+} from "../components/chat/preparingComposerImages";
 import { rewindToMessage } from "../components/chat/chatViewSend";
 import { serializeComposerImages } from "../components/chat/composerImagePersistence";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -42,19 +50,27 @@ import {
 } from "../composerDraftStore";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import { getClientSettings } from "../hooks/useSettings";
+import { readArchivedThreadShell } from "../lib/archivedThreadsState";
 import { newDraftId, newThreadId } from "../lib/utils";
 import type { AppRouter } from "../router";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import { boatEnvironment } from "../state/boat";
 import { cloudProjectWithSettings } from "./pickCloud";
-import { readProject } from "../state/entities";
+import { readProject, readThreadShell } from "../state/entities";
+import { threadMoves } from "../state/threads";
 import { environmentPresentations } from "../state/presentation";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
 import { notifyKeptVms } from "./keptVm";
 import { cloudStateAtom } from "./cloudState";
 import { endVm, isUnlisted } from "./draftVms";
-import { isDeletedThread, leaveThread, listsSends, threadSends } from "./threadSends";
+import {
+  hideDeletedThread,
+  isDeletedThread,
+  leaveThread,
+  listsSends,
+  threadSends,
+} from "./threadSends";
 
 const QUIET = { reportFailure: false, reportDefect: false };
 const MOVES_KEY = "t3code:cloud-pending-moves:v1";
@@ -370,10 +386,119 @@ export function startTakeBacks(router: AppRouter): () => void {
   );
 }
 
-/**
- * Somebody cancelled the move, or another client took the message back. What the user typed here
- * goes to the original, or without one to a draft of its own.
- */
+// A starter stops reporting the move when Boat loses its VM. The local draft may outlive both.
+const ORIGINS_KEY = "t3code:cloud-draft-origins:v1";
+const DraftOrigin = Schema.Struct({
+  original: ScopedThreadRef,
+  projectId: Schema.optionalKey(ProjectId),
+});
+const Origins = Schema.Array(Schema.Tuple([Schema.String, DraftOrigin]));
+const draftOrigins = new Map(readSaved(ORIGINS_KEY, Origins));
+
+export function* movedThreadKeys(get: Atom.AtomContext) {
+  yield* get(threadMoves.originalsAtom).keys();
+  for (const key of draftOrigins.keys()) {
+    if (composerDraftHasUserContent(useComposerDraftStore.getState().draftsByThreadKey[key]))
+      yield key;
+  }
+}
+
+function rememberOrigins(current: ReadonlyMap<string, ScopedThreadRef>) {
+  let changed = false;
+  for (const [key, original] of current) {
+    const saved = draftOrigins.get(key);
+    if (saved?.projectId) continue;
+    const projectId = readThreadShell(original)?.projectId;
+    if (saved && !projectId) continue;
+    draftOrigins.set(key, { original, ...(projectId && { projectId }) });
+    changed = true;
+  }
+  for (const key of draftOrigins.keys()) {
+    if (
+      current.has(key) ||
+      composerDraftHasUserContent(useComposerDraftStore.getState().draftsByThreadKey[key])
+    )
+      continue;
+    draftOrigins.delete(key);
+    changed = true;
+  }
+  if (changed) {
+    try {
+      setLocalStorageItem(ORIGINS_KEY, [...draftOrigins], Origins);
+    } catch {
+      // The window still knows the original.
+    }
+  }
+}
+
+/** Capture the link before deletion hides the move, but read edits only when deletion succeeds. */
+export function restoreDraftOnDelete(target: ScopedThreadRef) {
+  const key = scopedThreadKey(target);
+  const saved = draftOrigins.get(key);
+  const send = appAtomRegistry.get(threadSends.sendAtom(target.environmentId))?.send;
+  const delivered = send?.threadId === target.threadId && send.state.phase === "sent" ? send : null;
+  const original =
+    appAtomRegistry.get(threadMoves.originalsAtom).get(key) ??
+    saved?.original ??
+    delivered?.original;
+  if (!original) return;
+  const projectId =
+    readThreadShell(original)?.projectId ??
+    saved?.projectId ??
+    delivered?.projectId ??
+    readThreadShell(target)?.projectId ??
+    readArchivedThreadShell(original)?.projectId ??
+    readArchivedThreadShell(target)?.projectId;
+  return () => {
+    // Otherwise the draft follower can send the restored draft straight back.
+    if (!appAtomRegistry.get(threadSends.removedAtom).has(key) && !isDeletedThread(target.threadId))
+      hideDeletedThread(target.threadId);
+    return restoreMoveDraft(target, original, projectId);
+  };
+}
+
+function restoreMoveDraft(
+  threadRef: ScopedThreadRef,
+  original: ScopedThreadRef,
+  projectId: ProjectId | undefined,
+) {
+  refreshMoveDrafts(threadRef, original);
+  const store = useComposerDraftStore.getState();
+  const pending = store.getComposerDraft(threadRef);
+  const existing = store.getComposerDraft(original);
+  const key = scopedThreadKey(threadRef);
+  const preparing = countPreparingComposerImages(key) > 0;
+  if (!composerDraftHasUserContent(pending) && !preparing) return;
+  const draft = cancelledMoveDraft(
+    threadRef.threadId,
+    existing && composerDraftHasUserContent(existing) ? existing.prompt : null,
+    pending?.prompt ?? "",
+    preparing || composerDraftHasNonPromptContent(pending),
+  );
+  if (draft.action === "append") {
+    store.setPrompt(original, draft.prompt);
+    store.clearComposerContent(threadRef);
+    return;
+  }
+  if (draft.action === "separate") {
+    const preferred = DraftId.make(draft.draftId);
+    const draftId = composerDraftHasUserContent(store.getComposerDraft(preferred))
+      ? newDraftId()
+      : preferred;
+    if (projectId) {
+      createDraft({ environmentId: original.environmentId, projectId }, draftId, {
+        threadId: ThreadId.make(draftId),
+      });
+    }
+    store.moveComposerContent(threadRef, draftId);
+    movePreparingComposerImagesToThread(key, draftId);
+    return draftId;
+  }
+  store.moveComposerContent(threadRef, original);
+  movePreparingComposerImagesToThread(key, original);
+}
+
+/** Somebody cancelled the move, or another client took the message back. */
 async function leaveTakenBackThread(
   {
     hostId,
@@ -383,37 +508,25 @@ async function leaveTakenBackThread(
 ) {
   const threadRef = { environmentId, threadId };
   const isOpen = isThreadRoutePathname(router.state.location.pathname, threadRef);
-  const store = useComposerDraftStore.getState();
-  if (original) refreshMoveDrafts(threadRef, original);
-  const pending = store.getComposerDraft(threadRef);
-  const existing = original && store.getComposerDraft(original);
-  const draft = cancelledMoveDraft(
-    threadId,
-    existing && composerDraftHasUserContent(existing) ? existing.prompt : null,
-    pending?.prompt ?? "",
-    composerDraftHasNonPromptContent(pending),
-  );
-  if (original && draft.action !== "separate") {
-    if (composerDraftHasUserContent(pending)) {
-      if (draft.action === "append") {
-        store.setPrompt(original, draft.prompt);
-        store.clearComposerContent(threadRef);
-      } else {
-        store.moveComposerContent(threadRef, original);
-      }
-    }
+  if (original) {
+    const draftId = restoreMoveDraft(threadRef, original, projectId);
     if (!isOpen) return;
-    const params = buildThreadRouteParams(original);
     await leaveThread(threadRef, () =>
-      router.navigate({ to: "/$environmentId/$threadId", params, replace: true }),
+      draftId
+        ? openDraft(router, draftId)
+        : router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(original),
+            replace: true,
+          }),
     );
     return;
   }
-  if (!isOpen && !composerDraftHasUserContent(pending)) return;
-  const separate = draft.action === "separate" ? draft : null;
-  const draftId = separate ? DraftId.make(separate.draftId) : newDraftId();
+  const store = useComposerDraftStore.getState();
+  if (!isOpen && !composerDraftHasUserContent(store.getComposerDraft(threadRef))) return;
+  const draftId = newDraftId();
   createDraft({ environmentId: projectEnvironmentId ?? hostId, projectId }, draftId, {
-    threadId: separate ? ThreadId.make(separate.draftId) : newThreadId(),
+    threadId: newThreadId(),
   });
   store.moveComposerContent(threadRef, draftId);
   if (isOpen) await leaveThread(threadRef, () => openDraft(router, draftId));
@@ -431,11 +544,12 @@ export function startFollowingSends(router: AppRouter): () => void {
         .filter((id) => !isThreadMachine(catalog.entries.get(id)))
         .map((id) => [id, get(cloudStateAtom(id))]),
     );
-    return { sends: get(threadSends.sendsAtom), hosts };
+    return { sends: get(threadSends.sendsAtom), hosts, originals: get(threadMoves.originalsAtom) };
   });
   return appAtomRegistry.subscribe(
     following,
-    ({ sends, hosts }) => {
+    ({ sends, hosts, originals }) => {
+      rememberOrigins(originals);
       const store = useComposerDraftStore.getState();
       const vmOf = new Map([...sends].map(([vmId, { send }]) => [send.threadId, vmId]));
       for (const key of vmOf.size === 0 ? [] : Object.keys(store.draftsByThreadKey)) {

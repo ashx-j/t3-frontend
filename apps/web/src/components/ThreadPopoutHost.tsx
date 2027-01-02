@@ -9,6 +9,7 @@ import { T } from "gt-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { followSpareInput } from "../boat/SpareActivity";
 import { ComposerHandleContext } from "../composerHandleContext";
 import { useOpenableThreadShell } from "../lib/archivedThreadsState";
 import { OwnerWindowContext } from "../lib/ownerWindow";
@@ -104,6 +105,7 @@ function startPopoutWindow(view: Window): () => void {
   };
   const stops = [
     startWorkspaceFocusIn(view.document),
+    followSpareInput(view.document),
     registerCommands(commands, { view }),
     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
     registerCommands(

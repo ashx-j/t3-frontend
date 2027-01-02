@@ -36,6 +36,7 @@ const Registration = Schema.fromJsonString(
     maxBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     hash: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
     direction: Schema.Literals(["receive", "serve"]),
+    fullHistory: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const decodeRegistration = Schema.decodeEffect(Registration);
@@ -262,12 +263,13 @@ export const cleanOnStart = Effect.gen(function* () {
 }).pipe(Effect.ignore({ log: true }));
 
 // A Git-only sender can ask ls-remote for its limit without getting fetch access.
-function limitAdvertisement(bytes: number) {
+function limitAdvertisement(bytes: number, fullHistory = false) {
   const packet = (line: string) => (line.length + 4).toString(16).padStart(4, "0") + line;
   return HttpServerResponse.text(
     packet("# service=git-upload-pack\n") +
       "0000" +
       packet("1".repeat(40) + " refs/t3b-limit/" + bytes + "\n") +
+      (fullHistory ? packet("1".repeat(40) + " refs/t3b-full-history\n") : "") +
       "0000",
     {
       contentType: "application/x-git-upload-pack-advertisement",
@@ -348,7 +350,7 @@ const serve = Effect.gen(function* () {
     (registration.direction === "receive" && (yield* fs.exists(repository + "/refs/t3b/report")))
   )
     return refuse;
-  if (limit) return limitAdvertisement(registration.maxBytes);
+  if (limit) return limitAdvertisement(registration.maxBytes, registration.fullHistory);
   if (done) {
     yield* closeResult(base);
     return limitAdvertisement(0);

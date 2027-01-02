@@ -26,6 +26,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
+import { BOAT_WS_METHODS } from "@t3tools/contracts/boat/rpc";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -44,6 +45,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -54,7 +56,7 @@ import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails, threadMoves } from "~/state/threads";
 import {
   composerFileNeedsReattach,
   DraftId,
@@ -64,9 +66,12 @@ import {
 import { buildMessageContext } from "~/lib/composerContextRecords";
 import {
   forgetVoiceRecording,
+  readDraftFile,
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
+import { discardComposerDraftContent } from "~/lib/discardComposerDraft";
+import { recoverDraftFile, releaseDraftAttachment } from "~/lib/attachmentUploadQueue";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   addPreparingComposerImages,
@@ -84,6 +89,7 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   pushThreadEvent,
+  pushThreadRemoval,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -1408,6 +1414,159 @@ it.each([
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
 });
 
+it("keeps an uploaded file when the composer reloads before a background move starts", async () => {
+  const thread = threadWithHistory("original-file", 1);
+  const other = threadWithHistory("other-thread", 1);
+  const source = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const target = scopeThreadRef(EnvironmentId.make("cloud"), ThreadId.make("continuation"));
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const file = new File(["original bytes"], "report.txt", { type: "text/plain" });
+  const attachment = {
+    type: "file" as const,
+    id: "before-delivery",
+    file,
+    name: file.name,
+    sizeBytes: file.size,
+    mimeType: file.type,
+  };
+  using _cleanup = {
+    [Symbol.dispose]() {
+      forgetVoiceRecording(file.name, attachment.id);
+    },
+  };
+  const store = useComposerDraftStore.getState();
+  store.addFiles(source, [attachment]);
+  await vi.waitFor(() =>
+    expect(store.getComposerDraft(source)?.files[0]?.uploadedAttachmentId).toBe("upload-1"),
+  );
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+  await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+  await vi.waitFor(async () =>
+    expect(await (await readDraftFile(attachment))?.text()).toBe("original bytes"),
+  );
+  window.dispatchEvent(new Event("beforeunload"));
+  await useComposerDraftStore.persist.rehydrate();
+  expect(store.getComposerDraft(source)?.files[0]?.file).toBeNull();
+  store.moveComposerContent(source, target);
+  const moved = store.getComposerDraft(target)!.files[0]!;
+  expect(moved.uploadedAttachmentId).toBeUndefined();
+  expect(await (await recoverDraftFile(target, moved))?.text()).toBe("original bytes");
+  store.moveComposerContent(target, source);
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+  await vi.waitFor(() =>
+    expect(store.getComposerDraft(source)?.files[0]?.file).toBeInstanceOf(File),
+  );
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Use this file");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        attachments: [expect.objectContaining({ type: "file" })],
+      }),
+    ),
+  );
+  await vi.waitFor(async () => expect(await readDraftFile(moved)).toBeNull());
+});
+
+it("recovers a moved draft from its previous upload only while the file is attached", async () => {
+  const thread = threadWithHistory("old-upload", 1);
+  const source = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const target = scopeThreadRef(EnvironmentId.make("cloud"), ThreadId.make("legacy"));
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const store = useComposerDraftStore.getState();
+  const file = {
+    type: "file" as const,
+    id: "legacy",
+    file: null,
+    name: "notes.txt",
+    sizeBytes: 3,
+    mimeType: "text/plain",
+    uploadedAttachmentId: "upload-1",
+    uploadEnvironmentId: ENVIRONMENT_ID,
+  };
+  using _cleanup = { [Symbol.dispose]: () => forgetVoiceRecording(file.name, file.id) };
+  store.addFiles(source, [file]);
+  store.moveComposerContent(source, target);
+  window.dispatchEvent(new Event("beforeunload"));
+  await useComposerDraftStore.persist.rehydrate();
+  const moved = store.getComposerDraft(target)!.files[0]!;
+  expect(moved.uploadedAttachmentId).toBeUndefined();
+  expect(moved.previousUpload).toEqual({ environmentId: ENVIRONMENT_ID, attachmentId: "upload-1" });
+  using fetchFile = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("old"));
+  expect(await (await recoverDraftFile(target, moved))?.text()).toBe("old");
+  expect(await (await readDraftFile(moved))?.text()).toBe("old");
+  discardComposerDraftContent(target);
+  expect(await readDraftFile(moved)).toBeNull();
+  fetchFile.mockResolvedValue(new Response("old"));
+  expect(await recoverDraftFile(target, moved)).toBeNull();
+  expect(await readDraftFile(moved)).toBeNull();
+});
+
+it("keeps a file attached after delivery through reload and confirmed remote deletion", async () => {
+  const thread = threadWithHistory("cloud-file", 1);
+  const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const source = scopeThreadRef(EnvironmentId.make("source"), ThreadId.make("original"));
+  const original = { ...source, handoffId: "move", lastPosition: 1 };
+  const origins = Atom.make(new Map([[scopedThreadKey(target), original]]));
+  const { originalsAtom } = threadMoves;
+  using _reset = {
+    [Symbol.dispose]() {
+      threadMoves.originalsAtom = originalsAtom;
+    },
+  };
+  threadMoves.originalsAtom = origins;
+  const presence = vi.fn(() => Effect.succeed({ state: "here" }));
+  using _presence = answerRpc(BOAT_WS_METHODS.readThreadPresence, presence);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const file = new File(["unsent bytes"], "report.txt", { type: "text/plain" });
+  const attachment = {
+    type: "file" as const,
+    id: "after-delivery",
+    file,
+    name: file.name,
+    sizeBytes: file.size,
+    mimeType: file.type,
+  };
+  using _cleanup = { [Symbol.dispose]: () => forgetVoiceRecording(file.name, attachment.id) };
+  const store = useComposerDraftStore.getState();
+  store.setPrompt(target, "Edited in Cloud");
+  store.addFiles(target, [attachment]);
+  await vi.waitFor(async () => {
+    expect(store.getComposerDraft(target)?.files[0]?.uploadedAttachmentId).toBe("upload-1");
+    expect(await (await readDraftFile(attachment))?.text()).toBe("unsent bytes");
+  });
+  window.dispatchEvent(new Event("beforeunload"));
+  await useComposerDraftStore.persist.rehydrate();
+  expect(store.getComposerDraft(target)?.files[0]?.file).toBeNull();
+  appAtomRegistry.set(origins, new Map());
+  expect(store.getComposerDraft(source)).toBeNull();
+  const edited = store.getComposerDraft(target)?.prompt;
+  expect(edited).toContain("Edited in Cloud");
+  pushThreadRemoval(thread.id, false);
+  await vi.waitFor(() => expect(presence).toHaveBeenCalled());
+  expect(store.getComposerDraft(source)).toBeNull();
+  pushThreadRemoval(thread.id, true);
+  await vi.waitFor(() => expect(store.getComposerDraft(source)?.prompt).toBe(edited));
+  const restored = store.getComposerDraft(source);
+  expect(restored?.prompt).toBe(edited);
+  const returned = restored!.files[0]!;
+  expect(returned.uploadedAttachmentId).toBeUndefined();
+  expect(await (await readDraftFile(returned))?.text()).toBe("unsent bytes");
+  releaseDraftAttachment(returned);
+  expect(await readDraftFile(returned)).toBeNull();
+});
+
 it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", async () => {
   const thread = threadWithHistory("thread-voice-reload", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
@@ -1415,7 +1574,9 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
     type: "audio/wav",
   });
   saveVoiceRecording(recording);
-  using _cleanup = { [Symbol.dispose]: () => forgetVoiceRecording(recording.name) };
+  using _cleanup = {
+    [Symbol.dispose]: () => forgetVoiceRecording(recording.name, "voice-reload-1"),
+  };
   await vi.waitFor(async () =>
     expect(
       await readVoiceRecording({ name: recording.name, sizeBytes: recording.size }),

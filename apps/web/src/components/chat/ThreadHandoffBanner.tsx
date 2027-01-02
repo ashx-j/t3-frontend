@@ -4,6 +4,7 @@ import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections"
 import {
   threadAwaitsAdoption,
   threadHandoffClosesComposer,
+  threadHandoffOpensDirectly,
 } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
@@ -15,7 +16,7 @@ import { mSource, msg, useGT } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
-import { environmentCatalog } from "~/connection/catalog";
+import { threadSends } from "~/boat/threadSends";
 import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useConnectedEnvironmentIds } from "~/state/environments";
@@ -59,12 +60,16 @@ export function ThreadHandoffFollower({
   readonly shell: HandoffShell | null | undefined;
 }) {
   const connected = useConnectedEnvironmentIds();
-  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const catalog = useAtomValue(threadSends.catalogValueAtom);
   const handoff = shell?.handoff;
   if (shell == null || handoff?.state !== "departed") return null;
   if (environmentTurnedOff(catalog, handoff.environmentId)) return null;
   const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
-  return connected.includes(handoff.environmentId) ? (
+  return threadHandoffOpensDirectly(
+    catalog,
+    handoff.environmentId,
+    connected.includes(handoff.environmentId),
+  ) ? (
     <Navigate to="/$environmentId/$threadId" params={buildThreadRouteParams(there)} replace />
   ) : (
     <Navigate
@@ -195,8 +200,11 @@ export function useThreadHandoffBannerItem(
             size="xs"
             variant="ghost"
             onClick={() =>
-              // Without a connection to that machine, this one reads the thread over its link.
-              void (connected.includes(handoff.environmentId)
+              void (threadHandoffOpensDirectly(
+                appAtomRegistry.get(threadSends.catalogValueAtom),
+                handoff.environmentId,
+                connected.includes(handoff.environmentId),
+              )
                 ? navigate({
                     to: "/$environmentId/$threadId",
                     params: buildThreadRouteParams(there),

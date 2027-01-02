@@ -80,7 +80,11 @@ const ForkBody = Schema.Struct({
   environment: Schema.optionalKey(Schema.String),
 });
 const CreateBody = Schema.Struct({ ...NewSandboxFields, name: Schema.optionalKey(Schema.String) });
-const ResumeBody = Schema.Struct({ ttlSeconds: Schema.optionalKey(Ttl) });
+const ResumeBody = Schema.Struct({
+  environment: Schema.optionalKey(Schema.Literal(ENVIRONMENT)),
+  env: Schema.optionalKey(Variables),
+  ttlSeconds: Schema.optionalKey(Ttl),
+});
 const StopBody = Schema.Struct({
   exact: Schema.optionalKey(Schema.Boolean),
   force: Schema.optionalKey(Schema.Boolean),
@@ -111,7 +115,8 @@ const Sandbox = Schema.Struct({
   createdBy: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("boat_fake_key"))),
   createdAt: Schema.Number,
   up: Schema.Boolean,
-  /** When provisioning or archiving ends. */
+  deleting: Schema.optionalKey(Schema.Boolean),
+  /** When provisioning, archiving or deletion ends. */
   settlesAt: Schema.Number,
   ranCommand: Schema.Boolean,
   ttlSeconds: Schema.NullOr(Schema.Number),
@@ -305,6 +310,7 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
   };
 
   const stateOf = (sandbox: Sandbox, now: number) => {
+    if (sandbox.deleting) return "deleting";
     if (sandbox.up) {
       if (now < sandbox.settlesAt) return "provisioning";
       return sandbox.broken ? "error" : sandbox.ranCommand ? "idle" : "ready";
@@ -336,6 +342,7 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
       dataExpiredAt: null,
       access: "owner",
       environment: ENVIRONMENT,
+      environmentVersion: 1,
       error: null,
       stop: sandbox.stop && { ...stopView(sandbox.stop, state), requestedAt: null },
     };
@@ -440,6 +447,11 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
   const find = Effect.gen(function* () {
     const { sandboxId } = yield* HttpRouter.params;
     const sandbox = sandboxId === undefined ? undefined : sandboxes.get(sandboxId);
+    if (sandbox?.deleting) {
+      const { method } = yield* HttpServerRequest.HttpServerRequest;
+      if (method !== "GET" && method !== "DELETE")
+        return yield* refuse(409, "sandbox_deleting", "The sandbox is being deleted.");
+    }
     return sandbox ?? (yield* refuse(404, "sandbox_not_found", "No such sandbox."));
   });
 
@@ -518,6 +530,11 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
     });
   });
 
+  const included = (sandbox: Sandbox, includes: ReadonlySet<string>) => ({
+    ...(includes.has("environmentId") ? { environmentId: "env_fake_base" } : {}),
+    ...(includes.has("variables") ? { variables: Object.keys(sandbox.env).sort() } : {}),
+  });
+
   const list = Effect.gen(function* () {
     yield* readKey;
     const { url } = yield* HttpServerRequest.HttpServerRequest;
@@ -542,7 +559,7 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
       sandboxes: yield* Effect.forEach(matching.slice(from, from + limit), (sandbox) =>
         Effect.map(view(sandbox), (seen) => ({
           ...seen,
-          ...(includes.has("variables") ? { variables: Object.keys(sandbox.env).sort() } : {}),
+          ...included(sandbox, includes),
           ...(includes.has("dataExpiresAt")
             ? {
                 dataExpiresAt:
@@ -614,19 +631,26 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
 
   const get = Effect.gen(function* () {
     yield* readKey;
-    return answer("sandbox.info", { sandbox: yield* view(yield* find) });
+    const sandbox = yield* find;
+    const { url } = yield* HttpServerRequest.HttpServerRequest;
+    const includes = new Set(
+      new URL(url, "http://localhost").searchParams.get("include")?.split(","),
+    );
+    return answer("sandbox.info", {
+      sandbox: { ...(yield* view(sandbox)), ...included(sandbox, includes) },
+    });
   });
 
   const resume = Effect.gen(function* () {
     yield* requireCompute(yield* readKey);
     const sandbox = yield* find;
-    const { ttlSeconds = sandbox.ttlSeconds } = yield* readBody(ResumeBody);
+    const { env = sandbox.env, ttlSeconds = sandbox.ttlSeconds } = yield* readBody(ResumeBody);
     if (stateOf(sandbox, yield* Clock.currentTimeMillis) === "archiving") {
       return yield* refuse(409, "sandbox_stopping", "The sandbox is still stopping.");
     }
     if (!sandbox.up || sandbox.broken) {
       yield* requireRoom;
-      yield* start(sandbox, ttlSeconds);
+      yield* start({ ...sandbox, env }, ttlSeconds);
     }
     return answer("sandbox.resuming", { id: sandbox.id, status: "resuming" }, 202);
   });
@@ -682,7 +706,8 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
 
   const remove = Effect.gen(function* () {
     const key = yield* readKey;
-    const { createdBy, id, snapshot } = yield* find;
+    const sandbox = yield* find;
+    const { createdBy, id } = sandbox;
     if (key !== createdBy) {
       return yield* refuse(
         403,
@@ -694,11 +719,15 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
     if (headers["x-ascii-confirm-delete"] !== id) {
       return yield* refuse(409, "confirmation_required", "X-Ascii-Confirm-Delete must name it.");
     }
-    yield* halt(id);
-    if (snapshot !== null) yield* removeSnapshot(snapshot);
-    sandboxes.delete(id);
-    yield* save;
-    yield* fs.remove(homeOf(id), { recursive: true, force: true });
+    if (!sandbox.deleting) {
+      yield* halt(id);
+      // A pending deletion still occupies the running slot and holds the idempotency key.
+      yield* put({
+        ...sandbox,
+        deleting: true,
+        settlesAt: (yield* Clock.currentTimeMillis) + 3_000,
+      });
+    }
     return answer("sandbox.deleting", { id, status: "deleting" }, 202);
   });
 
@@ -711,7 +740,7 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
     // Boat holds a command while the sandbox starts.
     yield* Effect.sleep(Math.max(0, settlesAt - (yield* Clock.currentTimeMillis)));
     const sandbox = sandboxes.get(id);
-    if (!sandbox?.up) return yield* notRunning;
+    if (!sandbox?.up || sandbox.deleting) return yield* notRunning;
     yield* put({ ...sandbox, ranCommand: true });
     const home = homeOf(id);
     const output = { stdout: "", stderr: "" };
@@ -802,13 +831,19 @@ const makeFakeBoat = Effect.fn("devFakeBoat.make")(function* (options: {
 
   // The machines ended with the process that served them last time.
   yield* Effect.forEach(
-    [...sandboxes.values()].filter(({ up }) => up),
+    [...sandboxes.values()].filter(({ up, deleting }) => up && !deleting),
     boot,
   );
   yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const sandbox of sandboxes.values()) {
-      if (sandbox.archiveAfter !== null && sandbox.archiveAfter <= now) yield* stop(sandbox);
+      if (sandbox.deleting) {
+        if (sandbox.settlesAt > now) continue;
+        if (sandbox.snapshot !== null) yield* removeSnapshot(sandbox.snapshot);
+        yield* fs.remove(homeOf(sandbox.id), { recursive: true, force: true });
+        sandboxes.delete(sandbox.id);
+        yield* save;
+      } else if (sandbox.archiveAfter !== null && sandbox.archiveAfter <= now) yield* stop(sandbox);
     }
   }).pipe(lock.withPermits(1), Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
 

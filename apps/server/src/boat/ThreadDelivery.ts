@@ -11,7 +11,6 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchError,
 } from "@t3tools/contracts/orchestrationV2";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
@@ -22,6 +21,7 @@ import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triag
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Schedule from "effect/Schedule";
@@ -63,7 +63,10 @@ const refused = (message: string, canPass = false) =>
     failure: { reason: "refused", message: message.slice(0, MAX_MESSAGE_CHARS) },
     canPass,
   });
-const notOnGitHub = (branch: string) => refused(`The branch ${branch} is not on GitHub.`);
+const notOnGitHub = (branch: string) =>
+  refused(
+    `The branch ${branch} is not on GitHub. Push it from the machine that has it and try again, or choose another branch.`,
+  );
 
 /** A launch error's own message often says only that it failed. The one that says why is inside. */
 function launchErrorText(error: OrchestrationV2ThreadLaunchError): string {
@@ -315,7 +318,7 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
     readonly driver: string | null;
     readonly files: ReadonlyArray<DeliveryFile>;
     /** Brings the source's settings to the VM, or notes that it did not work. */
-    readonly handOverSettings: (client: VmClient) => Effect.Effect<void>;
+    readonly handOverSettings?: (client: VmClient) => Effect.Effect<void>;
     readonly localWork: DeliveryLocalWork;
     /** Runs just before the launch leaves, after which the VM may have it. */
     readonly beforeLaunch: (
@@ -335,12 +338,17 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
           ...pullRequest,
         })
       : Effect.void;
+    // A VM that just started takes most of a second for each call. New settings would change this one.
+    const early = input.handOverSettings
+      ? undefined
+      : yield* readVmConfig(client).pipe(Effect.forkScoped);
+    const readConfig = early ? Fiber.join(early) : readVmConfig(client);
     const existing = yield* clientHasThread(client, launch.threadId);
     const { conversation } = input;
     const plain = launch.workspaceStrategy.type === "root" && !!localWork.start;
     const folder = plain ? localWork.start?.transfer : undefined;
     if (plain && (!conversation || !folder)) return yield* ThreadTransfer.failure("snapshot-lost");
-    if (plain && !(yield* readVmConfig(client)).environment.capabilities.boatFolderMoves)
+    if (plain && !(yield* readConfig).environment.capabilities.boatFolderMoves)
       return yield* ThreadTransfer.failure("update-vm");
     if (existing) {
       if (!conversation) return yield* link;
@@ -360,21 +368,22 @@ export const deliver = Effect.fn("ThreadDelivery.deliver")(
         : notOnGitHub(asked);
     }
     // First, because the thread can need a model that only they name.
-    yield* input.handOverSettings(client);
-    let unavailable: ProviderInstanceId | undefined;
-    const { config, choice } = yield* Effect.suspend(() =>
+    if (input.handOverSettings) yield* input.handOverSettings(client);
+    let refusal: ThreadDeliveryError | undefined;
+    const { config, choice } = yield* Effect.suspend(() => {
+      if (!refusal) return readConfig;
       // Boat writes the sign-ins a moment after it starts T3 Code.
-      unavailable === undefined
-        ? Effect.void
-        : checkVmAgent(client, unavailable).pipe(Effect.ignore),
-    ).pipe(
-      Effect.andThen(readVmConfig(client)),
+      const check = refusal.instanceId
+        ? checkVmAgent(client, refusal.instanceId).pipe(Effect.ignore)
+        : Effect.void;
+      return Effect.andThen(check, readVmConfig(client));
+    }).pipe(
       Effect.flatMap((config) =>
         Effect.map(resolveOnVm(config, input), (choice) => ({ config, choice })),
       ),
-      Effect.tapError(({ instanceId }) =>
+      Effect.tapError((error) =>
         Effect.sync(() => {
-          unavailable = instanceId;
+          refusal = error;
         }),
       ),
       Effect.retry({

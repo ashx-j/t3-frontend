@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/boat/thread-result";
 import {
   canFetchWork,
+  countsWholeFolder,
   createShownWorkAtom,
   folderHistoryText,
   hasAllWork,
@@ -69,6 +70,7 @@ import { environmentSession } from "../state/session";
 import { environmentSnapshotAtom } from "../state/shell";
 import { openThreadCopyAtom } from "../state/threads";
 import { formatDayAwareTimestamp } from "../timestampFormat";
+import { SavedWork } from "./SavedWork";
 import { cloudStateAtom } from "./cloudState";
 import {
   awaitsCopiesAtom,
@@ -166,6 +168,7 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
   const gt = useGT();
   const m = useMessages();
   const { environmentId, work } = shown;
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const branch = useBranch(shown);
   const source = useSource(shown);
   const attempt = useAtomValue(threadWork.attemptAtom(shown.threadId));
@@ -183,10 +186,29 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
   const skipped = skippedFiles(branch, shown);
   const amount = skipped ? leftOutText(skipped, m) : work && threadWorkAmount(work, m);
   const noProject = shown.source === "empty" || shown.source === "files";
-  const retention = retentionText(useWorkSource(shown), m);
+  const isWholeFolder = countsWholeFolder(shown.source, work);
+  const saved = "copyId" in shown && shown.work.savedAt ? shown : null;
+  const origin = useWorkSource(shown);
+  const retention = !saved && retentionText(origin, m);
   let label;
   if (branch && isComplete && "folder" in branch) {
     label = gt`Downloaded to ${{ place: branch.place }}`;
+  } else if (
+    "copyId" in shown &&
+    (shown.missing.includes("earlier-turns") ||
+      shown.work.state === "coming" ||
+      shown.work.state === "unreadable" ||
+      shown.work.state === "too-large" ||
+      (saved &&
+        (saved.work.state !== "saved" ||
+          namedLeftOut(saved.work).length ||
+          saved.work.folderRepositories?.length ||
+          saved.work.savedAt !== saved.savedAt ||
+          saved.freshness !== "current")))
+  ) {
+    label = gt`Incomplete copy`;
+  } else if (saved && noProject && saved.work.savedAt) {
+    label = gt`Saved ${{ time: formatDayAwareTimestamp(saved.work.savedAt, timestampFormat, undefined, undefined, m) }}`;
   } else if (noProject && amount === null) {
     label =
       (work && folderHistoryText(work, m)) ??
@@ -195,15 +217,19 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
     label =
       amount === null
         ? gt`The cloud machine may have had work that is not on GitHub`
-        : gt`Was only on the cloud machine: ${{ amount }}`;
+        : isWholeFolder
+          ? gt`Was on the cloud machine: ${{ amount }}`
+          : gt`Was only on the cloud machine: ${{ amount }}`;
   } else if (action === "branch" && branch !== null && "branch" in branch && isComplete) {
     label = gt`In your branch ${{ branch: branch.branch }}`;
   } else if (amount === null) {
     label = gt`The cloud machine may have work that is not on GitHub`;
   } else {
-    label = noProject
-      ? gt`Only on the cloud machine: ${{ amount }}`
-      : gt`Not on GitHub: ${{ amount }}`;
+    label = isWholeFolder
+      ? gt`On the cloud machine: ${{ amount }}`
+      : noProject
+        ? gt`Only on the cloud machine: ${{ amount }}`
+        : gt`Not on GitHub: ${{ amount }}`;
   }
   return (
     <ThreadStatusLine
@@ -211,38 +237,47 @@ function ThreadWorkLine({ shown }: { readonly shown: ShownThreadWork }) {
       icon={noProject ? <FileIcon /> : <GitBranchIcon />}
       label={retention && !isComplete ? `${label} · ${retention}` : label}
       action={
-        action === "branch" || action === "folder" || attempt.state !== "idle" ? (
-          <BranchButton shown={shown} />
-        ) : hasDetails ? (
-          <Popover>
-            <PopoverTrigger render={<InlineButton />}>
-              <T>Details</T>
-            </PopoverTrigger>
-            <PopoverPopup
-              align="end"
-              side="top"
-              width="md"
-              aria-label={noProject ? gt`Only on the cloud machine` : gt`Work not on GitHub`}
-            >
-              <div className="flex flex-col gap-3">
-                <LeftOut work={work} disk={shown.disk} />
-                {canWake ? (
-                  <Button
-                    size="sm"
-                    className="self-end"
-                    onClick={() => void wake({ environmentId })}
-                  >
-                    <T context="verb, starts a machine that sleeps">Wake</T>
-                  </Button>
-                ) : null}
-              </div>
-            </PopoverPopup>
-          </Popover>
-        ) : canWake ? (
-          <InlineButton onClick={() => void wake({ environmentId })}>
-            <T context="verb, starts a machine that sleeps">Wake</T>
-          </InlineButton>
-        ) : null
+        <>
+          {"copyId" in shown ? <SavedWork copy={shown} /> : null}
+          {action === "branch" || action === "folder" || attempt.state !== "idle" ? (
+            <BranchButton shown={shown} />
+          ) : hasDetails ? (
+            <Popover>
+              <PopoverTrigger render={<InlineButton />}>
+                <T>Details</T>
+              </PopoverTrigger>
+              <PopoverPopup
+                align="end"
+                side="top"
+                width="md"
+                aria-label={
+                  isWholeFolder
+                    ? gt`On the cloud machine`
+                    : noProject
+                      ? gt`Only on the cloud machine`
+                      : gt`Work not on GitHub`
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <LeftOut work={work} disk={shown.disk} />
+                  {canWake ? (
+                    <Button
+                      size="sm"
+                      className="self-end"
+                      onClick={() => void wake({ environmentId })}
+                    >
+                      <T context="verb, starts a machine that sleeps">Wake</T>
+                    </Button>
+                  ) : null}
+                </div>
+              </PopoverPopup>
+            </Popover>
+          ) : canWake && !saved ? (
+            <InlineButton onClick={() => void wake({ environmentId })}>
+              <T context="verb, starts a machine that sleeps">Wake</T>
+            </InlineButton>
+          ) : null}
+        </>
       }
     />
   );

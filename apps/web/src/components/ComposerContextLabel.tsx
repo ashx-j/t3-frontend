@@ -6,9 +6,12 @@ import { THREAD_DETAILS_PANEL_LABEL_CLASS } from "./chat/threadDetailsPanelStyle
 export function ComposerContextLabel({
   children,
   displayMode = "toolbar",
+  staysVisible = false,
 }: {
   children: ReactNode;
   displayMode?: "toolbar" | "panel";
+  /** For a text the user has to read before a send, also where the strip shows only icons. */
+  staysVisible?: boolean;
 }) {
   return (
     <span
@@ -17,7 +20,7 @@ export function ComposerContextLabel({
         "min-w-0",
         displayMode === "panel"
           ? "flex-1 overflow-x-clip overflow-y-visible text-left"
-          : "max-w-[240px] group-data-[compact]/composer-context:max-w-0",
+          : cn("max-w-[240px]", !staysVisible && "group-data-[compact]/composer-context:max-w-0"),
       )}
     >
       <span
@@ -25,8 +28,10 @@ export function ComposerContextLabel({
         className={cn(
           "block w-full min-w-0 truncate",
           THREAD_DETAILS_PANEL_LABEL_CLASS,
+          displayMode === "toolbar" && "max-w-[240px]",
           displayMode === "toolbar" &&
-            "max-w-[240px] transition-opacity duration-180 ease-drawer group-data-[compact]/composer-context:opacity-0 motion-reduce:transition-none",
+            !staysVisible &&
+            "transition-opacity duration-180 ease-drawer group-data-[compact]/composer-context:opacity-0 motion-reduce:transition-none",
         )}
       >
         {children}

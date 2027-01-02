@@ -92,6 +92,7 @@ import {
   MenuTrigger,
 } from "./ui/menu";
 import { Separator } from "./ui/separator";
+import { Spinner } from "./ui/spinner";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { useComposerMenuProps } from "./chat/composerEventScope";
@@ -143,6 +144,8 @@ interface BranchToolbarProps {
   badgeWorkspaceMode?: boolean;
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
   machineRowHidden?: boolean;
+  /** There is no workspace to choose, as on a VM that always makes its own worktree. */
+  hidesWorkspace?: boolean;
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
@@ -215,6 +218,7 @@ interface RunContextSelectorProps {
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
   offersWorkspaceModes: boolean;
+  hidesWorkspace: boolean;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -240,6 +244,7 @@ const RunContextSelector = memo(function RunContextSelector({
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
   offersWorkspaceModes,
+  hidesWorkspace,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -330,13 +335,20 @@ const RunContextSelector = memo(function RunContextSelector({
   const environmentIcon = (
     <SharedTooltipTrigger
       render={<span className="relative inline-flex shrink-0" />}
-      label={badgeWorkspaceMode ? `${machineLabel} · ${workspaceLabel}` : machineLabel}
+      label={
+        <>
+          {badgeWorkspaceMode ? `${machineLabel} · ${workspaceLabel}` : machineLabel}
+          {activeEnvironment?.hint ? <p>{activeEnvironment.hint}</p> : null}
+        </>
+      }
     >
       {autoEnvironmentLabel ? (
         <ScaleIcon
           className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"}
           aria-hidden="true"
         />
+      ) : activeEnvironment?.busy ? (
+        <Spinner size={isPanel ? "md" : "xs"} aria-hidden="true" />
       ) : (
         <EnvironmentMachineIcon
           kind={activeEnvironment?.machine ?? "server"}
@@ -368,7 +380,7 @@ const RunContextSelector = memo(function RunContextSelector({
           workspaceLabel
         )}
       </ComposerContextLabel>
-      {mode === "machine" && !offersWorkspaceModes ? workspaceIcon : null}
+      {mode === "machine" && !offersWorkspaceModes && !hidesWorkspace ? workspaceIcon : null}
     </>
   );
 
@@ -744,6 +756,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   panelSection = "all",
   badgeWorkspaceMode = false,
   machineRowHidden = false,
+  hidesWorkspace = false,
   forceNewWorktree = false,
   ref,
   environmentId,
@@ -844,6 +857,7 @@ export const BranchToolbar = memo(function BranchToolbar({
 
   if (!activeProject) return null;
 
+  const showWorkspaceModes = showGitControls && !hidesWorkspace;
   const startsNewWorktree =
     showGitControls && effectiveEnvMode === "worktree" && activeWorktreePath === null;
   const offersRepositoryChoice =
@@ -854,7 +868,8 @@ export const BranchToolbar = memo(function BranchToolbar({
 
   const runContextProps = {
     forceNewWorktree,
-    offersWorkspaceModes: showGitControls,
+    offersWorkspaceModes: showWorkspaceModes,
+    hidesWorkspace,
     workspaceRoot: activeProject.workspaceRoot,
     autoEnvironmentLabel,
     onAutoEnvironment,
@@ -883,6 +898,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       (!envLocked && addTargets.length > 0);
     const showMachineRow = showMachine && (panelSection === "all" || panelSection === "machine");
     const showWorkspaceRow =
+      !hidesWorkspace &&
       (showGitControls || !showMachine || machineRowHidden) &&
       (panelSection === "all" || panelSection === "workspace");
     const showBranchRow = panelSection === "all" || panelSection === "branch";
@@ -894,7 +910,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           <RunContextSelector
             {...runContextProps}
             mode="machine"
-            badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
+            badgeWorkspaceMode={badgeWorkspaceMode && showWorkspaceModes}
           />
         ) : null}
         {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
@@ -927,16 +943,16 @@ export const BranchToolbar = memo(function BranchToolbar({
       data-compact={labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
-      {showGitControls ? (
+      {showWorkspaceModes ? (
         <div className="contents @xl/composer-surface:hidden">
           <RunContextSelector {...runContextProps} />
         </div>
       ) : null}
-      {showGitControls || showEnvironmentIndicator ? (
+      {showWorkspaceModes || showEnvironmentIndicator ? (
         <div
           className={cn(
             "min-h-7 min-w-10 items-center gap-1 sm:min-h-6",
-            showGitControls ? "hidden @xl/composer-surface:flex" : "flex",
+            showWorkspaceModes ? "hidden @xl/composer-surface:flex" : "flex",
             "flex-1",
           )}
         >
@@ -951,7 +967,7 @@ export const BranchToolbar = memo(function BranchToolbar({
                 {...(showEnvironmentPicker ? { onEnvironmentChange } : {})}
                 {...(addTargets.length > 0 ? { onAddToMachine: () => onAddToMachine(null) } : {})}
               />
-              {showGitControls ? (
+              {showWorkspaceModes ? (
                 <Separator
                   orientation="vertical"
                   className="mx-0.5 h-3.5!"
@@ -960,7 +976,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               ) : null}
             </>
           )}
-          {showGitControls ? (
+          {showWorkspaceModes ? (
             <BranchToolbarEnvModeSelector
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
